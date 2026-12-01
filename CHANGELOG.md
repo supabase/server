@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/supabase/server/compare/server-v1.9.2...server-v1.10.0) (2026-12-01)
+
+
+### Features
+
+* add via and middleware to X-Client-Info on clients ([#197](https://github.com/supabase/server/issues/197)) ([6271e9b](https://github.com/supabase/server/commit/6271e9b0ff70c7ac643d7279148a3eb4530eb16a))
+
 ## [1.9.2](https://github.com/supabase/server/compare/server-v1.9.1...server-v1.9.2) (2026-10-12)
 
 
