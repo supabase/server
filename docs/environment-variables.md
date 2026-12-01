@@ -116,7 +116,9 @@ SUPABASE_JWKS_URL=http://localhost:54321/auth/v1/.well-known/jwks.json
 The SDK reads environment variables using this priority:
 
 1. `Deno.env.get(name)` — Deno (including Supabase Edge Functions)
-2. `process.env[name]` — Node.js, Bun, Cloudflare Workers (with node-compat)
+2. `process.env.SUPABASE_URL` and so on — Node.js, Bun, Cloudflare Workers (with node-compat)
+
+On Node.js, Bun and Workers each variable is read by its literal name, never by a computed key. Bundlers that track environment reads, such as Next.js for durable `"use cache"` entries, can then list exactly which variables the package depends on.
 
 ### Supabase Edge Functions
 
