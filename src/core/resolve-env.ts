@@ -1,7 +1,12 @@
 import type { JSONWebKeySet } from 'jose'
 
-import { EnvError, Errors, MissingSupabaseURLError } from '../errors.js'
-import type { SupabaseEnv } from '../types.js'
+import {
+  EnvError,
+  EnvGenericError,
+  Errors,
+  MissingSupabaseURLError,
+} from '../errors.js'
+import type { SupabaseEnv, SupabaseEnvOverrides } from '../types.js'
 
 /**
  * The environment variables this package reads.
@@ -69,6 +74,39 @@ function getEnvVar(name: EnvVarName): string | undefined {
 }
 
 /**
+ * Reads one of the known variables. @internal
+ */
+type EnvReader = (name: EnvVarName) => string | undefined
+
+/**
+ * Builds the reader for `overrides.prefix` and `overrides.source`. Without
+ * either, variables come from the runtime by their literal names. With a
+ * prefix, only the prefixed names are read (`DB1_SUPABASE_URL` for `DB1`),
+ * from `source` or, on Deno, from `Deno.env`. The plain names are not used as
+ * a fallback, so a prefixed project never picks up another project's keys.
+ *
+ * Returns `null` when a prefix is set but there is nothing to read the
+ * prefixed names from: the package never reads `process.env` by a computed
+ * name, so on Node.js and Bun the caller passes `source`.
+ *
+ * @internal
+ */
+function createEnvReader(overrides?: SupabaseEnvOverrides): EnvReader | null {
+  const source = overrides?.source
+  const prefix = overrides?.prefix
+  if (prefix === undefined) {
+    return source ? (name) => source[name] : getEnvVar
+  }
+  const key = (name: EnvVarName) => `${prefix}_${name}`
+  if (source) return (name) => source[key(name)]
+  if (typeof Deno !== 'undefined' && Deno.env?.get) {
+    const get = Deno.env.get.bind(Deno.env)
+    return (name) => get(key(name))
+  }
+  return null
+}
+
+/**
  * Parses a JSON string into a `Record<string, string>` key map.
  * Returns an empty object if the input is missing, malformed, or not a plain object.
  * @internal
@@ -99,10 +137,11 @@ function parseKeys(raw: string | undefined): Record<string, string> {
 function resolveKeys(
   singularVar: EnvVarName,
   pluralVar: EnvVarName,
+  read: EnvReader = getEnvVar,
 ): Record<string, string> {
-  const plural = getEnvVar(pluralVar)
+  const plural = read(pluralVar)
   if (plural) return parseKeys(plural)
-  const singular = getEnvVar(singularVar)
+  const singular = read(singularVar)
   if (singular) return { default: singular }
   return {}
 }
@@ -182,23 +221,27 @@ function parseJwksUrl(raw: string | undefined): URL | null {
  * and `SUPABASE_PUBLIC_URL` carries the externally reachable domain.
  *
  * @param supabaseUrl - The already-resolved project URL, if the caller has one.
+ * @param read - Reads a variable; defaults to the runtime environment.
  *
  * @internal
  */
-export function resolveJwks(supabaseUrl?: string): JSONWebKeySet | URL | null {
-  const rawJwks = getEnvVar('SUPABASE_JWKS')
+export function resolveJwks(
+  supabaseUrl?: string,
+  read: EnvReader = getEnvVar,
+): JSONWebKeySet | URL | null {
+  const rawJwks = read('SUPABASE_JWKS')
   if (rawJwks && rawJwks.trim()) {
     return parseJwks(rawJwks)
   }
-  const rawJwksUrl = getEnvVar('SUPABASE_JWKS_URL')
+  const rawJwksUrl = read('SUPABASE_JWKS_URL')
   if (rawJwksUrl && rawJwksUrl.trim()) {
     return parseJwksUrl(rawJwksUrl)
   }
-  const publicUrl = getEnvVar('SUPABASE_PUBLIC_URL')
+  const publicUrl = read('SUPABASE_PUBLIC_URL')
   if (publicUrl && publicUrl.trim()) {
     return deriveJwksUrl(publicUrl)
   }
-  return deriveJwksUrl(supabaseUrl ?? getEnvVar('SUPABASE_URL'))
+  return deriveJwksUrl(supabaseUrl ?? read('SUPABASE_URL'))
 }
 
 /**
@@ -240,7 +283,16 @@ export function deriveJwksUrl(rawUrl: string | undefined): URL | null {
  * `SUPABASE_PUBLIC_URL` / the resolved `url`). Works across Deno, Node.js,
  * and Bun. For Cloudflare Workers, use `overrides` or enable node-compat.
  *
- * @param overrides - Partial values that take precedence over env vars.
+ * A Vercel Marketplace integration connected with a custom prefix names the
+ * variables `DB1_SUPABASE_URL`, `DB1_SUPABASE_PUBLISHABLE_KEY` and so on.
+ * Pass `prefix` to read those names instead of the plain ones, for every
+ * variable including the JWKS and public URL. On Node.js and Bun, also pass
+ * `source` (for example `process.env`), because the package reads
+ * `process.env` only by literal names. `source` without a prefix replaces the
+ * runtime environment, for example with a Workers `env` binding.
+ *
+ * @param overrides - Partial values that take precedence over env vars, plus
+ * the optional `prefix` and `source` that choose where env vars are read.
  * @returns `{ data: SupabaseEnv, error: null }` on success, `{ data: null, error: EnvError }` on failure.
  *
  * @example Reading and overriding env vars
@@ -250,14 +302,33 @@ export function deriveJwksUrl(rawUrl: string | undefined): URL | null {
  *
  * // Override for tests
  * const { data: env } = resolveEnv({ url: 'http://localhost:54321' })
+ *
+ * // Read DB1_SUPABASE_URL, DB1_SUPABASE_PUBLISHABLE_KEY, ...
+ * const { data: db1 } = resolveEnv({ prefix: 'DB1', source: process.env })
  * ```
  *
  * @category Primitives
  */
 export function resolveEnv(
-  overrides?: Partial<SupabaseEnv>,
+  overrides?: SupabaseEnvOverrides,
 ): { data: SupabaseEnv; error: null } | { data: null; error: EnvError } {
-  const url = overrides?.url ?? getEnvVar('SUPABASE_URL')
+  const read = createEnvReader(overrides)
+  if (!read) {
+    return {
+      data: null,
+      error: new EnvError(
+        `env.prefix "${overrides?.prefix}" needs env.source outside Deno.`,
+        EnvGenericError,
+        {
+          hint:
+            'Pass the variables to read the prefixed names from, for example ' +
+            '`env: { prefix, source: process.env }`.',
+        },
+      ),
+    }
+  }
+
+  const url = overrides?.url ?? read('SUPABASE_URL')
 
   if (!url) {
     return {
@@ -270,11 +341,15 @@ export function resolveEnv(
     url,
     publishableKeys:
       overrides?.publishableKeys ??
-      resolveKeys('SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_PUBLISHABLE_KEYS'),
+      resolveKeys(
+        'SUPABASE_PUBLISHABLE_KEY',
+        'SUPABASE_PUBLISHABLE_KEYS',
+        read,
+      ),
     secretKeys:
       overrides?.secretKeys ??
-      resolveKeys('SUPABASE_SECRET_KEY', 'SUPABASE_SECRET_KEYS'),
-    jwks: overrides?.jwks ?? resolveJwks(url),
+      resolveKeys('SUPABASE_SECRET_KEY', 'SUPABASE_SECRET_KEYS', read),
+    jwks: overrides?.jwks ?? resolveJwks(url, read),
   }
 
   return { data, error: null }

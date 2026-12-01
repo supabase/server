@@ -120,6 +120,7 @@ export type {
   ShortCircuitConfig,
   SupabaseContext,
   SupabaseEnv,
+  SupabaseEnvOverrides,
   UserClaims,
   WithSupabaseConfig,
 } from './types.js'

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveEnv } from './resolve-env.js'
-import { MissingSupabaseURLError } from '../errors.js'
+import { EnvGenericError, MissingSupabaseURLError } from '../errors.js'
 import type { JSONWebKeySet } from 'jose'
 
 describe('resolveEnv', () => {
@@ -389,5 +389,102 @@ describe('resolveEnv', () => {
     expect(code).not.toMatch(/[(,]\s*process\.env\s*[,)]/)
     expect(code).not.toMatch(/=\s*process\.env\s*;?\s*$/m)
     expect(code).not.toMatch(/\.\.\.\s*process\.env/)
+  })
+
+  describe('prefix', () => {
+    const db1 = {
+      DB1_SUPABASE_URL: 'https://db1.supabase.co',
+      DB1_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_db1',
+      DB1_SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_db1' }),
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('reads the prefixed names from source', () => {
+      const result = resolveEnv({ prefix: 'DB1', source: db1 })
+      expect(result.error).toBeNull()
+      expect(result.data).toEqual({
+        url: 'https://db1.supabase.co',
+        publishableKeys: { default: 'sb_publishable_db1' },
+        secretKeys: { default: 'sb_secret_db1' },
+        jwks: new URL('https://db1.supabase.co/auth/v1/.well-known/jwks.json'),
+      })
+    })
+
+    it('never falls back to the plain names, including the JWKS ones', () => {
+      vi.stubEnv('SUPABASE_URL', 'https://other.supabase.co')
+      vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_other')
+      vi.stubEnv('SUPABASE_JWKS_URL', 'https://other.example.com/jwks.json')
+      vi.stubEnv('SUPABASE_PUBLIC_URL', 'https://other.example.com')
+      const source = {
+        ...db1,
+        SUPABASE_URL: 'https://other.supabase.co',
+        SUPABASE_JWKS_URL: 'https://other.example.com/jwks.json',
+      }
+      const result = resolveEnv({ prefix: 'DB1', source })
+      expect(result.data!.url).toBe('https://db1.supabase.co')
+      expect((result.data!.jwks as URL).href).toBe(
+        'https://db1.supabase.co/auth/v1/.well-known/jwks.json',
+      )
+    })
+
+    it('reads the prefixed JWKS variables', () => {
+      const result = resolveEnv({
+        prefix: 'DB1',
+        source: {
+          ...db1,
+          DB1_SUPABASE_JWKS_URL: 'https://keys.example.com/jwks.json',
+        },
+      })
+      expect((result.data!.jwks as URL).href).toBe(
+        'https://keys.example.com/jwks.json',
+      )
+    })
+
+    it('returns MissingSupabaseURLError when the prefixed URL is unset', () => {
+      vi.stubEnv('SUPABASE_URL', 'https://other.supabase.co')
+      const result = resolveEnv({ prefix: 'DB2', source: db1 })
+      expect(result.error!.code).toBe(MissingSupabaseURLError)
+    })
+
+    it('lets explicit overrides win over prefixed variables', () => {
+      const result = resolveEnv({
+        prefix: 'DB1',
+        source: db1,
+        url: 'https://override.supabase.co',
+      })
+      expect(result.data!.url).toBe('https://override.supabase.co')
+      expect(result.data!.publishableKeys).toEqual({
+        default: 'sb_publishable_db1',
+      })
+    })
+
+    it('needs source outside Deno', () => {
+      vi.stubEnv('DB1_SUPABASE_URL', 'https://db1.supabase.co')
+      const result = resolveEnv({ prefix: 'DB1' })
+      expect(result.data).toBeNull()
+      expect(result.error!.code).toBe(EnvGenericError)
+    })
+
+    it('reads the prefixed names from Deno.env without source', () => {
+      vi.stubGlobal('Deno', {
+        env: { get: (key: string) => db1[key as keyof typeof db1] },
+      })
+      const result = resolveEnv({ prefix: 'DB1' })
+      expect(result.data!.url).toBe('https://db1.supabase.co')
+      expect(result.data!.publishableKeys).toEqual({
+        default: 'sb_publishable_db1',
+      })
+    })
+  })
+
+  it('reads the plain names from source when no prefix is set', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://other.supabase.co')
+    const result = resolveEnv({
+      source: { SUPABASE_URL: 'https://source.supabase.co' },
+    })
+    expect(result.data!.url).toBe('https://source.supabase.co')
   })
 })

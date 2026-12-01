@@ -4,7 +4,11 @@ import {
   UnusableCredentialError,
   type AuthError,
 } from '../errors.js'
-import type { AuthModeWithKey, AuthResult, SupabaseEnv } from '../types.js'
+import type {
+  AuthModeWithKey,
+  AuthResult,
+  SupabaseEnvOverrides,
+} from '../types.js'
 import { extractCredentials } from './extract-credentials.js'
 import { diagnoseAuthorizationHeader } from './utils/authorization-header.js'
 import { verifyCredentials } from './verify-credentials.js'
@@ -43,7 +47,7 @@ export interface VerifyAuthOptions {
   issuer?: string | string[]
 
   /** Optional environment overrides (passed through to {@link resolveEnv}). */
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
 }
 
 /**

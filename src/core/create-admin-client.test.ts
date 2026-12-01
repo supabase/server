@@ -135,4 +135,17 @@ describe('createAdminClient', () => {
     })
     expect(client).toBeDefined()
   })
+
+  it('reads prefixed variables through env.prefix and env.source', () => {
+    const source = {
+      DB1_SUPABASE_URL: 'https://db1.supabase.co',
+      DB1_SUPABASE_SECRET_KEY: 'sb_secret_db1',
+    }
+    expect(() =>
+      createAdminClient({ env: { prefix: 'DB1', source } }),
+    ).not.toThrow()
+    expect(() => createAdminClient({ env: { prefix: 'DB2', source } })).toThrow(
+      EnvError,
+    )
+  })
 })

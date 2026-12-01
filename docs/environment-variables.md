@@ -174,6 +174,23 @@ export default {
 }
 ```
 
+### Prefixed variable names
+
+A Supabase project from the Vercel Marketplace connected with a custom environment variable prefix gets prefixed names: with the prefix `DB1`, Vercel sets `DB1_SUPABASE_URL`, `DB1_SUPABASE_PUBLISHABLE_KEY`, `DB1_SUPABASE_SECRET_KEY` and so on. This is how one Vercel project talks to two Supabase projects. Pass the prefix in `env`:
+
+```ts
+withSupabase(
+  { auth: 'user', env: { prefix: 'DB1', source: process.env } },
+  handler,
+)
+```
+
+With a prefix, every variable is read by its prefixed name, including `DB1_SUPABASE_JWKS`, `DB1_SUPABASE_JWKS_URL` and `DB1_SUPABASE_PUBLIC_URL`. The plain names are never used as a fallback, so tokens for the prefixed project are not checked against another project's keys. Explicit fields in `env` still win.
+
+On Deno, `source` is optional and defaults to `Deno.env`. On Node.js and Bun pass `source` (for example `process.env`): the package itself only reads `process.env` by literal names, so bundlers can track which variables it depends on, and a prefixed name can only be read by a computed key. Without `source` outside Deno, `resolveEnv` returns an `EnvError` with the code `ENV_ERROR`.
+
+`source` without a prefix replaces the runtime environment for the plain names, for example with a Cloudflare Workers `env` binding.
+
 ## Using resolveEnv directly
 
 For manual environment resolution — useful in tests, custom setups, or debugging:
