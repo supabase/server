@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveEnv } from './resolve-env.js'
@@ -355,5 +357,37 @@ describe('resolveEnv', () => {
     expect(result.data!.publishableKeys).toEqual({
       test: 'sb_publishable_override',
     })
+  })
+
+  it('reads every variable from process.env by its literal name', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_one')
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_one')
+    vi.stubEnv('SUPABASE_JWKS_URL', 'https://keys.example.com/jwks.json')
+    const result = resolveEnv()
+    expect(result.data).toEqual({
+      url: 'https://test.supabase.co',
+      publishableKeys: { default: 'sb_publishable_one' },
+      secretKeys: { default: 'sb_secret_one' },
+      jwks: new URL('https://keys.example.com/jwks.json'),
+    })
+  })
+
+  it('never reads process.env with a computed key or passes it around', () => {
+    // Bundlers that track environment reads (Next.js durable "use cache"
+    // entries) treat a computed access as a read of every variable.
+    const code = readFileSync(
+      new URL('./resolve-env.ts', import.meta.url),
+      'utf8',
+    )
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '')
+    expect(code).toContain('process.env.SUPABASE_URL')
+    // `process.env[key]`, `fn(process.env)`, `const env = process.env` and
+    // `{ ...process.env }` all make the module depend on every variable.
+    expect(code).not.toMatch(/process\.env\s*\[/)
+    expect(code).not.toMatch(/[(,]\s*process\.env\s*[,)]/)
+    expect(code).not.toMatch(/=\s*process\.env\s*;?\s*$/m)
+    expect(code).not.toMatch(/\.\.\.\s*process\.env/)
   })
 })
