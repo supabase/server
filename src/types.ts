@@ -421,6 +421,22 @@ export interface ErrorResponseConfig {
    * @defaultValue `true`
    */
   detailed?: boolean
+
+  /**
+   * The shape of the response body.
+   *
+   * - `'json'` (default): the library's own body, `{ source, code, message,
+   *   hint, docs, details }`, as `application/json`.
+   * - `'problem'`: an RFC 9457 Problem Details document as
+   *   `application/problem+json`, with `type` (the code's documentation URL),
+   *   `title`, `status`, `detail` (the message) and `code`, plus `hint` and
+   *   `details` as extension members unless `detailed` is `false`.
+   *
+   * The status and the `x-supabase-server-error` header are the same in both.
+   *
+   * @defaultValue `'json'`
+   */
+  format?: 'json' | 'problem'
 }
 
 /**

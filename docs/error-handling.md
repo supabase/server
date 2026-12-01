@@ -66,6 +66,34 @@ The status code and the `x-supabase-server-error` header are unaffected, and `me
 
 > This is a verbosity control, not a security boundary. `code` and `message` still describe the failure specifically. To disclose nothing, format the response yourself with `createSupabaseContext` (see [Custom error formatting](#custom-error-formatting)).
 
+## Problem Details
+
+APIs that answer errors as RFC 9457 Problem Details can have these entries do the same with `errors: { format: 'problem' }`:
+
+```ts
+withSupabase({ auth: 'user', errors: { format: 'problem' } }, handler)
+```
+
+```
+HTTP/1.1 401 Unauthorized
+content-type: application/problem+json
+x-supabase-server-error: MISSING_CREDENTIALS
+```
+
+```json
+{
+  "type": "https://github.com/supabase/server/blob/main/docs/error-handling.md#missing_credentials",
+  "title": "Missing credentials",
+  "status": 401,
+  "detail": "[@supabase/server] No credentials found on the request. This endpoint accepts auth mode(s): \"user\".",
+  "code": "MISSING_CREDENTIALS",
+  "hint": "...",
+  "details": { "...": "..." }
+}
+```
+
+`type` is the documentation URL for the code, `title` is derived from the code, and `detail` is the message. `code` is an extension member, as are `hint` and `details`, which `detailed: false` removes. `type` stays, since it identifies the problem type. The status and the `x-supabase-server-error` header are the same as in the default format. Every middleware that accepts `errors` accepts `format` too.
+
 ## Error classes
 
 ```
