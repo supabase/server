@@ -473,6 +473,8 @@ Contributes `ctx.oauthProtectedResource.resourceMetadataUrl`, the resolved absol
 | `authorizationServer` | `UrlOption`           | Public origin + `/auth/v1`                                                                               | `SUPABASE_PUBLIC_URL`, then `SUPABASE_URL`, each + `/auth/v1`. Short-circuits with a 500 and code `MISSING_AUTHORIZATION_SERVER` (`MissingAuthorizationServerError`) if neither is set. |
 | `errors`              | `ErrorResponseConfig` | `{ detailed: true }`                                                                                     | `{ detailed: true }`                                                                                                                                                                    |
 
+The middleware also answers `GET` and `OPTIONS` at the RFC 9728 §3.1 well-known path, `/.well-known/oauth-protected-resource{resource path}`, when the path after the prefix matches the resolved `resourceServer`; other paths under that prefix pass through.
+
 `UrlOption` is `string | ((req: Request) => string)`. Without `SUPABASE_FUNCTION_SLUG` the resource path is reconstructed from the request path with `/functions/v1` restored; a request at the root path with no slug short-circuits with a 500 and code `MISSING_RESOURCE_SERVER`. `errors` (an [`ErrorResponseConfig`](#errorresponseconfig)) trims the body of those 500s.
 
 ### fromSupabaseUrl

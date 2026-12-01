@@ -9,8 +9,16 @@ import { tagPreAuth } from '../core/pre-auth.js'
 import { ErrorCodeHeader } from '../errors.js'
 import type { ShortCircuitConfig } from '../types.js'
 import { resourceMetadataResponse } from './responses.js'
-import { getAuthUrl, getResourceMetadataUrl, getResourceUrl } from './url.js'
+import {
+  getAuthUrl,
+  getResourceMetadataUrl,
+  getResourceUrl,
+  trimTrailingSlash,
+} from './url.js'
 import type { UrlOption } from './url.js'
+
+/** Prefix of the RFC 9728 §3.1 well-known metadata path, with its separator. */
+const WELL_KNOWN_PREFIX = '/.well-known/oauth-protected-resource/'
 
 /**
  * Shape contributed at `ctx.oauthProtectedResource`.
@@ -59,6 +67,9 @@ export interface OAuthProtectedResourceConfig extends ShortCircuitConfig {
  *
  * - Serves OAuth Protected Resource Metadata at `GET {resource}/oauth-protected-resource`
  *   (with permissive CORS, including the `OPTIONS` preflight, so browser-based clients can read it)
+ * - Also serves it at the RFC 9728 §3.1 well-known path,
+ *   `GET /.well-known/oauth-protected-resource{resource path}`, when that path
+ *   names the configured resource and the host routes it here
  * - Enriches a `401` from the inner handler with `WWW-Authenticate: Bearer resource_metadata="..."`,
  *   unless the handler already set a `WWW-Authenticate` header (its value wins)
  * - Passes any other path through to the inner handler unchanged (composition,
@@ -151,10 +162,19 @@ export const withOAuthProtectedResource: Middleware<
         const isMetadataRoute = url.pathname.endsWith(
           '/oauth-protected-resource',
         )
+        // RFC 9728 §3.1 also places the document at the host root, with the
+        // resource path appended: `/.well-known/oauth-protected-resource/api/mcp`
+        // for `https://host/api/mcp`. Clients may probe it before they have
+        // seen a challenge. It is answered only when that path names the
+        // configured resource (§3.3); any other path passes through.
+        const wellKnownResourcePath = url.pathname.startsWith(WELL_KNOWN_PREFIX)
+          ? url.pathname.slice(WELL_KNOWN_PREFIX.length - 1)
+          : undefined
+        const isWellKnownRoute = wellKnownResourcePath !== undefined
 
         // CORS preflight for the metadata route — browser-based clients fetch the
         // discovery document cross-origin.
-        if (isMetadataRoute && req.method === 'OPTIONS') {
+        if ((isMetadataRoute || isWellKnownRoute) && req.method === 'OPTIONS') {
           return new Response(null, {
             status: 204,
             headers: {
@@ -174,6 +194,21 @@ export const withOAuthProtectedResource: Middleware<
         // construction mark and propagates as the caller's own.
         let resourceMetadataUrl: string
         try {
+          // RFC 9728 §3.1 — the well-known form, for the configured resource only
+          if (isWellKnownRoute && req.method === 'GET') {
+            const resource = getResourceUrl(req, config?.resourceServer)
+            if (
+              trimTrailingSlash(new URL(resource).pathname) ===
+              trimTrailingSlash(wellKnownResourcePath)
+            ) {
+              return resourceMetadataResponse(req, {
+                resource,
+                authorizationServers: [
+                  getAuthUrl(req, config?.authorizationServer),
+                ],
+              })
+            }
+          }
           // RFC 9728 — OAuth Protected Resource Metadata
           if (isMetadataRoute && req.method === 'GET') {
             return resourceMetadataResponse(req, {
@@ -194,7 +229,7 @@ export const withOAuthProtectedResource: Middleware<
             // fetch cross-origin, and its 200 and 204 carry `*`. Its 500 does
             // too, so a browser reads the failure the same way it reads the
             // document. Every other route keeps the host's own CORS policy.
-            if (isMetadataRoute) {
+            if (isMetadataRoute || isWellKnownRoute) {
               response.headers.set('Access-Control-Allow-Origin', '*')
               response.headers.set(
                 'Access-Control-Expose-Headers',
