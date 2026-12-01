@@ -208,6 +208,83 @@ describe('withOAuthProtectedResource - metadata CORS', () => {
   })
 })
 
+describe('withOAuthProtectedResource - RFC 9728 well-known route', () => {
+  const config = {
+    resourceServer: 'https://api.example.com/api/mcp',
+    authorizationServer: 'https://ref.supabase.co/auth/v1',
+  }
+
+  it('serves the metadata at /.well-known/oauth-protected-resource{path}', async () => {
+    const res = await withOAuthProtectedResource(
+      config,
+      passthrough,
+    )(req('GET', '/.well-known/oauth-protected-resource/api/mcp'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(await res.json()).toEqual({
+      resource: 'https://api.example.com/api/mcp',
+      authorization_servers: ['https://ref.supabase.co/auth/v1'],
+      bearer_methods_supported: ['header'],
+    })
+  })
+
+  it('tolerates a trailing slash on either side', async () => {
+    const res = await withOAuthProtectedResource(
+      { ...config, resourceServer: 'https://api.example.com/api/mcp/' },
+      passthrough,
+    )(req('GET', '/.well-known/oauth-protected-resource/api/mcp/'))
+    expect(res.status).toBe(200)
+  })
+
+  it('serves a root resource at /.well-known/oauth-protected-resource', async () => {
+    const res = await withOAuthProtectedResource(
+      { ...config, resourceServer: 'https://api.example.com' },
+      passthrough,
+    )(req('GET', '/.well-known/oauth-protected-resource'))
+    expect(res.status).toBe(200)
+    expect((await res.json()).resource).toBe('https://api.example.com')
+  })
+
+  it('passes a well-known path for another resource through', async () => {
+    const inner = vi.fn(passthrough)
+    const res = await withOAuthProtectedResource(
+      config,
+      inner,
+    )(req('GET', '/.well-known/oauth-protected-resource/other'))
+    expect(inner).toHaveBeenCalledOnce()
+    expect(await res.text()).toBe('ok')
+  })
+
+  it('answers the OPTIONS preflight on the well-known path', async () => {
+    const res = await withOAuthProtectedResource(
+      config,
+      passthrough,
+    )(req('OPTIONS', '/.well-known/oauth-protected-resource/api/mcp'))
+    expect(res.status).toBe(204)
+    expect(res.headers.get('Access-Control-Allow-Methods')).toContain('GET')
+  })
+
+  it('keeps advertising the suffix form in the 401 challenge', async () => {
+    const res = await withOAuthProtectedResource(
+      config,
+      returns401,
+    )(req('POST', '/api/mcp'))
+    expect(res.headers.get('WWW-Authenticate')).toBe(
+      'Bearer resource_metadata="https://api.example.com/api/mcp/oauth-protected-resource"',
+    )
+  })
+
+  it('answers an unresolvable resource off Edge Functions with the CORS-readable 500', async () => {
+    offEdgeFunctions()
+    const res = await withOAuthProtectedResource(passthrough)(
+      req('GET', '/.well-known/oauth-protected-resource/api/mcp'),
+    )
+    expect(res.status).toBe(500)
+    expect(res.headers.get(ErrorCodeHeader)).toBe(MissingResourceServerError)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+  })
+})
+
 describe('resourceMetadataResponse', () => {
   it('returns 200 with RFC 9728 structure', async () => {
     const res = resourceMetadataResponse(

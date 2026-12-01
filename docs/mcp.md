@@ -64,13 +64,16 @@ Order matters.
 
 `withOAuthProtectedResource()` runs **before** the auth gate, so it sees unauthenticated requests. It does two things:
 
-| Request                                       | Response                                                                                               |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET {resource}/oauth-protected-resource`     | RFC 9728 Protected Resource Metadata (`resource`, `authorization_servers`, `bearer_methods_supported`) |
-| `OPTIONS {resource}/oauth-protected-resource` | `204` with permissive CORS headers, so browser-based clients can read the document cross-origin        |
-| Any response from below with status `401`     | Adds `WWW-Authenticate: Bearer resource_metadata="…"` unless the handler already set one               |
+| Request                                                    | Response                                                                                                                               |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET {resource}/oauth-protected-resource`                  | RFC 9728 Protected Resource Metadata (`resource`, `authorization_servers`, `bearer_methods_supported`)                                 |
+| `OPTIONS {resource}/oauth-protected-resource`              | `204` with permissive CORS headers, so browser-based clients can read the document cross-origin                                        |
+| `GET /.well-known/oauth-protected-resource{resource path}` | The same document at the RFC 9728 §3.1 well-known location, when the path names the configured resource; any other path passes through |
+| Any response from below with status `401`                  | Adds `WWW-Authenticate: Bearer resource_metadata="…"` unless the handler already set one                                               |
 
 That header is how a client that hit a `401` finds the metadata, and through it the authorization server, without guessing URLs. It is generic OAuth middleware; the only MCP-specific detail is that the preflight allows the `mcp-protocol-version` request header.
+
+Some clients probe the RFC 9728 well-known URL before they have seen a challenge: for `https://example.com/api/mcp` that is `https://example.com/.well-known/oauth-protected-resource/api/mcp`. Off Edge Functions, route that path to the same handler (for example a Next.js route at `app/.well-known/oauth-protected-resource/[...path]/route.ts`) and the middleware answers it too, as long as the path after the prefix matches the configured `resourceServer`. The `401` challenge keeps advertising the `{resource}/oauth-protected-resource` form. On Edge Functions a function cannot serve the project root, so only the suffix form applies there.
 
 `withSupabase({ auth: 'user' })` is the gate. Requests without a valid user JWT get a `401` (which the entry above enriches); requests with one reach the handler with `ctx.supabase` scoped to that user, so RLS applies to everything the tools do.
 
