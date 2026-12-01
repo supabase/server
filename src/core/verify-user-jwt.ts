@@ -41,26 +41,40 @@ export type JwksResolver = JWTVerifyGetKey & {
   fresh?: boolean
 }
 
-let remoteJwksResolver: { url: string; resolver: JwksResolver } | undefined =
-  undefined
+// Remote resolvers keyed by URL string, least recently used first. One process
+// can verify against several JWKS URLs (per-handler `env` overrides, or
+// `withClaims` with its own `jwks`). A single slot would evict on every switch
+// and reset `jose`'s cooldown, so alternating requests would refetch each
+// time. URLs come from configuration, not requests; the bound is a safety net.
+const MAX_REMOTE_JWKS_RESOLVERS = 16
+const remoteJwksResolvers = new Map<string, JwksResolver>()
 
 /**
  * Returns a key resolver for the given JWKS source.
  *
  * For a {@link URL}, the underlying `createRemoteJWKSet` resolver is cached
- * across requests so `jose`'s built-in cooldown / max-age caching is
- * preserved. Local JWKS objects are wrapped on every call — they're trivially
- * cheap and the object identity may change across requests.
+ * per URL across requests so `jose`'s built-in cooldown / max-age caching is
+ * preserved for each key set. Local JWKS objects are wrapped on every call —
+ * they're trivially cheap and the object identity may change across requests.
  *
  * @internal
  */
 function getJwksResolver(jwks: JSONWebKeySet | URL): JwksResolver {
   if (jwks instanceof URL) {
     const url = jwks.toString()
-    if (remoteJwksResolver?.url !== url) {
-      remoteJwksResolver = { url, resolver: createRemoteJWKSet(jwks) }
+    let resolver = remoteJwksResolvers.get(url)
+    if (resolver) {
+      // Move to the most recently used position.
+      remoteJwksResolvers.delete(url)
+    } else {
+      resolver = createRemoteJWKSet(jwks)
+      if (remoteJwksResolvers.size >= MAX_REMOTE_JWKS_RESOLVERS) {
+        const oldest = remoteJwksResolvers.keys().next().value
+        if (oldest !== undefined) remoteJwksResolvers.delete(oldest)
+      }
     }
-    return remoteJwksResolver.resolver
+    remoteJwksResolvers.set(url, resolver)
+    return resolver
   }
 
   const localJwkSet = createLocalJWKSet(jwks)
