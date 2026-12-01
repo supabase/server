@@ -465,6 +465,20 @@ export interface CreateContextClientOptions {
   /** Override auto-detected environment variables. */
   env?: Partial<SupabaseEnv>
 
+  /**
+   * Set to `false` to skip building the client's `auth` (GoTrue) client when
+   * `auth.token` is given. The token is then also passed to supabase-js as
+   * `accessToken`, which makes building the client cheaper and
+   * hands Realtime the token directly. Accessing `client.auth` then throws,
+   * so leave this on if the handler calls `supabase.auth.getUser()` or any
+   * other `auth` method.
+   *
+   * Has no effect without `auth.token`.
+   *
+   * @defaultValue `true`
+   */
+  authClient?: boolean
+
   /** Options forwarded to `createClient()`. `accessToken` is stripped; auth settings are force-overwritten. */
   supabaseOptions?: SupabaseClientOptions<string>
 }
