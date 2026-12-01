@@ -78,12 +78,13 @@ function verifyAuth(
     auth?: AuthModeWithKey | AuthModeWithKey[]
     audience?: string | string[]
     issuer?: string | string[]
+    sessionCheck?: SessionCheck
     env?: Partial<SupabaseEnv>
   },
 ): Promise<{ data: AuthResult; error: null } | { data: null; error: AuthError }>
 ```
 
-Extracts credentials from a request and verifies them. Convenience wrapper over `extractCredentials` + `verifyCredentials`. `audience` and `issuer` apply to `user` mode; see [`WithSupabaseConfig`](#withsupabaseconfig).
+Extracts credentials from a request and verifies them. Convenience wrapper over `extractCredentials` + `verifyCredentials`. `audience`, `issuer` and `sessionCheck` apply to `user` mode; see [`WithSupabaseConfig`](#withsupabaseconfig).
 
 ### verifyCredentials
 
@@ -94,12 +95,13 @@ function verifyCredentials(
     auth?: AuthModeWithKey | AuthModeWithKey[]
     audience?: string | string[]
     issuer?: string | string[]
+    sessionCheck?: SessionCheck
     env?: Partial<SupabaseEnv>
   },
 ): Promise<{ data: AuthResult; error: null } | { data: null; error: AuthError }>
 ```
 
-Verifies pre-extracted credentials against allowed auth modes. Tries each mode in order — first match wins. `audience` and `issuer` apply to `user` mode; see [`WithSupabaseConfig`](#withsupabaseconfig).
+Verifies pre-extracted credentials against allowed auth modes. Tries each mode in order — first match wins. `audience`, `issuer` and `sessionCheck` apply to `user` mode; see [`WithSupabaseConfig`](#withsupabaseconfig).
 
 ### extractCredentials
 
@@ -230,11 +232,12 @@ interface WithClaimsConfig {
   jwks?: JSONWebKeySet | URL
   audience?: string | string[]
   issuer?: string | string[]
+  sessionCheck?: SessionCheck
   errors?: ErrorResponseConfig
 }
 ```
 
-`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. `audience` and `issuer` pin the token's `aud` and `iss` claims; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
+`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. `audience` and `issuer` pin the token's `aud` and `iss` claims, and `sessionCheck` can reject a token whose session has ended; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
 
 ---
 
@@ -292,11 +295,12 @@ interface WithRequiredClaimsConfig {
   jwks?: JSONWebKeySet | URL
   audience?: string | string[]
   issuer?: string | string[]
+  sessionCheck?: SessionCheck
   errors?: ErrorResponseConfig
 }
 ```
 
-`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. `audience` and `issuer` pin the token's `aud` and `iss` claims; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
+`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. `audience` and `issuer` pin the token's `aud` and `iss` claims, and `sessionCheck` can reject a token whose session has ended; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
 
 ---
 
@@ -567,6 +571,7 @@ interface WithSupabaseConfig {
   allow?: AuthModeWithKey | AuthModeWithKey[]
   audience?: string | string[]
   issuer?: string | string[]
+  sessionCheck?: SessionCheck
   env?: Partial<SupabaseEnv>
   cors?: boolean | Record<string, string> // default: true
   supabaseOptions?: SupabaseClientOptions<string>
@@ -575,6 +580,21 @@ interface WithSupabaseConfig {
 ```
 
 `audience` and `issuer` apply to `user` mode. Each accepts a string or an array of accepted values. When an option is set, a token without that claim is rejected. A token with the claim passes when its value is in the accepted list. For an `aud` array on the token, one matching entry is enough. Supabase Auth sets `aud` to `authenticated` and `iss` to `https://<project-ref>.supabase.co/auth/v1`, so `issuer: fromSupabaseUrl(url)` pins an endpoint to one project. A failed check rejects with `InvalidJwtError` (`INVALID_JWT`).
+
+`sessionCheck` also applies to `user` mode. A token stays valid until `exp` after its session ends (sign-out, a revoked session, a ban), and the signature cannot tell. `sessionCheck` receives the verified claims after every other check passes and before anything is contributed; returning `false` rejects the token with `InvalidJwtError` (`INVALID_JWT`) and the reason "its session has ended". A throw from it propagates to the caller.
+
+```ts
+type SessionCheck = (claims: JWTClaims) => boolean | Promise<boolean>
+
+withSupabase(
+  {
+    auth: 'user',
+    sessionCheck: async (claims) =>
+      !(await endedSessions.has(claims.session_id)),
+  },
+  handler,
+)
+```
 
 ### ErrorResponseConfig
 

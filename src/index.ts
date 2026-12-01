@@ -117,6 +117,7 @@ export type {
   Credentials,
   ErrorResponseConfig,
   JWTClaims,
+  SessionCheck,
   ShortCircuitConfig,
   SupabaseContext,
   SupabaseEnv,

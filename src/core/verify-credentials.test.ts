@@ -627,6 +627,92 @@ describe('verifyCredentials', () => {
       expect(result.error).not.toBeNull()
       expect(result.error!.code).toBe(InvalidJwtError)
     })
+
+    describe('sessionCheck', () => {
+      async function signedToken() {
+        const { privateKey, publicKey } = await generateKeyPair('RS256')
+        const publicJwk = await exportJWK(publicKey)
+        publicJwk.alg = 'RS256'
+        publicJwk.kid = 'session-check-key'
+        const token = await new SignJWT({
+          sub: 'user-123',
+          session_id: 'session-1',
+        })
+          .setProtectedHeader({ alg: 'RS256', kid: 'session-check-key' })
+          .setIssuedAt()
+          .setExpirationTime('1h')
+          .sign(privateKey)
+        return { token, env: makeEnv({ jwks: { keys: [publicJwk] } }) }
+      }
+
+      it('accepts the token when the check passes and sees the claims', async () => {
+        const { token, env } = await signedToken()
+        const seen: unknown[] = []
+        const result = await verifyCredentials(
+          { token, apikey: null },
+          {
+            auth: 'user',
+            env,
+            sessionCheck: async (claims) => {
+              seen.push(claims.session_id)
+              return true
+            },
+          },
+        )
+        expect(result.error).toBeNull()
+        expect(result.data!.userClaims!.id).toBe('user-123')
+        expect(seen).toEqual(['session-1'])
+      })
+
+      it('rejects with INVALID_JWT when the check returns false', async () => {
+        const { token, env } = await signedToken()
+        for (const sessionCheck of [() => false, async () => false]) {
+          const result = await verifyCredentials(
+            { token, apikey: null },
+            { auth: 'user', env, sessionCheck },
+          )
+          expect(result.error!.code).toBe(InvalidJwtError)
+          expect(result.error!.message).toContain('its session has ended')
+          expect(result.error!.hint).toContain('"sessionCheck"')
+        }
+      })
+
+      it('lets a throw from the check propagate', async () => {
+        const { token, env } = await signedToken()
+        const boom = new Error('session store down')
+        await expect(
+          verifyCredentials(
+            { token, apikey: null },
+            {
+              auth: 'user',
+              env,
+              sessionCheck: () => {
+                throw boom
+              },
+            },
+          ),
+        ).rejects.toBe(boom)
+      })
+
+      it('is not called for a token that fails verification', async () => {
+        const { env } = await signedToken()
+        const { token: otherToken } = await signedToken()
+        let called = false
+        const result = await verifyCredentials(
+          { token: otherToken, apikey: null },
+          {
+            auth: 'user',
+            env,
+            sessionCheck: () => {
+              called = true
+              return true
+            },
+          },
+        )
+        expect(result.error!.code).toBe(InvalidJwtError)
+        expect(called).toBe(false)
+      })
+    })
   })
 
   describe('user mode without a JWKS source', () => {

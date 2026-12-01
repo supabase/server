@@ -4,7 +4,12 @@ import {
   UnusableCredentialError,
   type AuthError,
 } from '../errors.js'
-import type { AuthModeWithKey, AuthResult, SupabaseEnv } from '../types.js'
+import type {
+  AuthModeWithKey,
+  AuthResult,
+  SessionCheck,
+  SupabaseEnv,
+} from '../types.js'
 import { extractCredentials } from './extract-credentials.js'
 import { diagnoseAuthorizationHeader } from './utils/authorization-header.js'
 import { verifyCredentials } from './verify-credentials.js'
@@ -41,6 +46,15 @@ export interface VerifyAuthOptions {
    * which `fromSupabaseUrl(url)` builds from a project URL.
    */
   issuer?: string | string[]
+  /**
+   * Optional check that a verified user token's session is still active, run
+   * after the signature and claims are verified and before anything is
+   * contributed. Return `false` to reject the token as `INVALID_JWT` with the
+   * reason "its session has ended", for example when its `session_id` is on a
+   * sign-out denylist or its `jti` was revoked. A throw propagates to the
+   * caller. Applies to `user` mode only.
+   */
+  sessionCheck?: SessionCheck
 
   /** Optional environment overrides (passed through to {@link resolveEnv}). */
   env?: Partial<SupabaseEnv>
