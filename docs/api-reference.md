@@ -78,7 +78,7 @@ function verifyAuth(
     auth?: AuthModeWithKey | AuthModeWithKey[]
     audience?: string | string[]
     issuer?: string | string[]
-    env?: Partial<SupabaseEnv>
+    env?: SupabaseEnvOverrides
   },
 ): Promise<{ data: AuthResult; error: null } | { data: null; error: AuthError }>
 ```
@@ -94,7 +94,7 @@ function verifyCredentials(
     auth?: AuthModeWithKey | AuthModeWithKey[]
     audience?: string | string[]
     issuer?: string | string[]
-    env?: Partial<SupabaseEnv>
+    env?: SupabaseEnvOverrides
   },
 ): Promise<{ data: AuthResult; error: null } | { data: null; error: AuthError }>
 ```
@@ -113,7 +113,7 @@ Reads `Authorization: Bearer <token>` and `apikey` headers from a request. Pure 
 
 ```ts
 function resolveEnv(
-  overrides?: Partial<SupabaseEnv>,
+  overrides?: SupabaseEnvOverrides,
 ): { data: SupabaseEnv; error: null } | { data: null; error: EnvError }
 ```
 
@@ -567,7 +567,7 @@ interface WithSupabaseConfig {
   allow?: AuthModeWithKey | AuthModeWithKey[]
   audience?: string | string[]
   issuer?: string | string[]
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
   cors?: boolean | Record<string, string> // default: true
   supabaseOptions?: SupabaseClientOptions<string>
   errors?: ErrorResponseConfig
@@ -596,6 +596,17 @@ interface SupabaseEnv {
   jwks: JsonWebKeySet | null
 }
 ```
+
+### SupabaseEnvOverrides
+
+```ts
+interface SupabaseEnvOverrides extends Partial<SupabaseEnv> {
+  prefix?: string
+  source?: Readonly<Record<string, string | undefined>>
+}
+```
+
+The `env` option. Any `SupabaseEnv` field takes precedence over the environment. `prefix` reads prefixed names (`'DB1'` reads `DB1_SUPABASE_URL` and the rest) without falling back to the plain names; outside Deno it needs `source`, for example `process.env`. `source` alone replaces the runtime environment. See [Prefixed variable names](./environment-variables.md#prefixed-variable-names).
 
 ### Credentials
 
@@ -661,7 +672,7 @@ interface ClientAuth {
 ```ts
 interface CreateContextClientOptions {
   auth?: ClientAuth
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
   supabaseOptions?: SupabaseClientOptions<string>
 }
 ```
@@ -671,7 +682,7 @@ interface CreateContextClientOptions {
 ```ts
 interface CreateAdminClientOptions {
   auth?: Pick<ClientAuth, 'keyName'>
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
   supabaseOptions?: SupabaseClientOptions<string>
 }
 ```

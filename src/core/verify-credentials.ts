@@ -17,6 +17,7 @@ import type {
   AuthResult,
   Credentials,
   SupabaseEnv,
+  SupabaseEnvOverrides,
 } from '../types.js'
 import { resolveEnv } from './resolve-env.js'
 import {
@@ -64,7 +65,7 @@ export interface VerifyCredentialsOptions {
   issuer?: string | string[]
 
   /** Optional environment overrides (passed through to {@link resolveEnv}). */
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
 }
 
 /**

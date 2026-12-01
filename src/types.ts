@@ -159,6 +159,32 @@ export interface SupabaseEnv {
 }
 
 /**
+ * Values accepted by the `env` option: any {@link SupabaseEnv} field, which
+ * takes precedence over the environment, plus where to read the rest from.
+ *
+ * @see {@link core.resolveEnv}
+ * @category Types
+ */
+export interface SupabaseEnvOverrides extends Partial<SupabaseEnv> {
+  /**
+   * Reads prefixed variable names, as a Vercel Marketplace integration
+   * connected with a custom prefix sets them: `'DB1'` reads
+   * `DB1_SUPABASE_URL`, `DB1_SUPABASE_PUBLISHABLE_KEY(S)`,
+   * `DB1_SUPABASE_SECRET_KEY(S)`, `DB1_SUPABASE_JWKS`,
+   * `DB1_SUPABASE_JWKS_URL` and `DB1_SUPABASE_PUBLIC_URL`. The plain names
+   * are not used as a fallback. Outside Deno, pass `source` as well.
+   */
+  prefix?: string
+
+  /**
+   * Variables to read instead of the runtime environment, for example
+   * `process.env` (required with `prefix` outside Deno) or a Workers `env`
+   * binding.
+   */
+  source?: Readonly<Record<string, string | undefined>>
+}
+
+/**
  * Raw credentials extracted from an incoming HTTP request.
  *
  * Produced by {@link core.extractCredentials} from the `Authorization` and `apikey` headers.
@@ -326,7 +352,7 @@ export interface WithSupabaseConfig extends ShortCircuitConfig {
    * Override auto-detected environment variables. Useful for testing
    * or when running in environments without standard env var support.
    */
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
 
   /**
    * CORS configuration for the `withSupabase` wrapper.
@@ -463,7 +489,7 @@ export interface CreateContextClientOptions {
   auth?: ClientAuth
 
   /** Override auto-detected environment variables. */
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
 
   /** Options forwarded to `createClient()`. `accessToken` is stripped; auth settings are force-overwritten. */
   supabaseOptions?: SupabaseClientOptions<string>
@@ -478,7 +504,7 @@ export interface CreateAdminClientOptions {
   auth?: Pick<ClientAuth, 'keyName'>
 
   /** Override auto-detected environment variables. */
-  env?: Partial<SupabaseEnv>
+  env?: SupabaseEnvOverrides
 
   /** Options forwarded to `createClient()`. `accessToken` is stripped; auth settings are force-overwritten. */
   supabaseOptions?: SupabaseClientOptions<string>
