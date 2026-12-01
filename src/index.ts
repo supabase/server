@@ -116,6 +116,7 @@ export type {
   CreateContextClientOptions,
   Credentials,
   ErrorResponseConfig,
+  AuthenticationMethodReference,
   JWTClaims,
   ShortCircuitConfig,
   SupabaseContext,

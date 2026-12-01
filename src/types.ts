@@ -225,11 +225,47 @@ export interface JWTClaims {
   /** Issued at (seconds since epoch). */
   iat?: number
 
+  /** Not before (seconds since epoch). */
+  nbf?: number
+
+  /** JWT ID, a unique identifier for this token. */
+  jti?: string
+
   /** Supabase role (e.g. `"authenticated"`, `"anon"`). */
   role?: string
 
   /** User's email address from Supabase Auth. */
   email?: string
+
+  /** User's phone number from Supabase Auth. */
+  phone?: string
+
+  /**
+   * Authenticator assurance level of the session. `"aal2"` means the user
+   * completed a second factor (MFA).
+   */
+  aal?: 'aal1' | 'aal2' | 'aal3'
+
+  /** Authentication methods used for the session, oldest first. */
+  amr?: AuthenticationMethodReference[]
+
+  /** ID of the Supabase Auth session the token belongs to. */
+  session_id?: string
+
+  /** `true` when the user signed in anonymously. */
+  is_anonymous?: boolean
+
+  /**
+   * ID of the OAuth client the token was issued to. Set only on tokens issued
+   * by the Supabase Auth OAuth 2.1 server.
+   */
+  client_id?: string
+
+  /**
+   * Space-delimited scopes granted to the OAuth client. Set only on tokens
+   * issued by the Supabase Auth OAuth 2.1 server.
+   */
+  scope?: string
 
   /** Application-level metadata set via Supabase Auth admin APIs. */
   app_metadata?: Record<string, unknown>
@@ -239,6 +275,21 @@ export interface JWTClaims {
 
   /** Additional custom claims. */
   [key: string]: unknown
+}
+
+/**
+ * One entry of the `amr` claim Supabase Auth writes into user tokens: how and
+ * when the user authenticated during the session.
+ *
+ * @category Types
+ */
+export interface AuthenticationMethodReference {
+  /** The method, for example `"password"`, `"otp"`, `"oauth"` or `"totp"`. */
+  method: string
+  /** When the method was used (seconds since epoch). */
+  timestamp: number
+  /** The provider for SSO and OAuth sign-ins, when Auth records one. */
+  provider?: string
 }
 
 /**

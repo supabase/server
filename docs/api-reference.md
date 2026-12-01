@@ -627,13 +627,30 @@ interface JWTClaims {
   aud?: string | string[]
   exp?: number
   iat?: number
+  nbf?: number
+  jti?: string
   role?: string
   email?: string
+  phone?: string
+  aal?: 'aal1' | 'aal2' | 'aal3'
+  amr?: AuthenticationMethodReference[]
+  session_id?: string
+  is_anonymous?: boolean
+  client_id?: string // OAuth 2.1 server tokens only
+  scope?: string // OAuth 2.1 server tokens only
   app_metadata?: Record<string, unknown>
   user_metadata?: Record<string, unknown>
   [key: string]: unknown
 }
+
+interface AuthenticationMethodReference {
+  method: string
+  timestamp: number
+  provider?: string
+}
 ```
+
+The named fields are the claims Supabase Auth issues. The payload's signature and registered claims are verified, but its shape is not validated, so the field types describe what Auth writes rather than a runtime check. Claims added by a custom access token hook are reached through the index signature as `unknown`.
 
 ### UserClaims
 

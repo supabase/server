@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type { AuthConfig, WithSupabaseConfig } from './types.js'
+import type { AuthConfig, JWTClaims, WithSupabaseConfig } from './types.js'
 
 /**
  * `AuthConfig` is enforced by `tsc`, not by vitest: the `@ts-expect-error`
@@ -64,5 +64,51 @@ describe('AuthConfig', () => {
     expectTypeOf<WithSupabaseConfig['auth']>().toEqualTypeOf<
       AuthConfig | undefined
     >()
+  })
+})
+
+describe('JWTClaims', () => {
+  it('types the claims Supabase Auth issues', () => {
+    expectTypeOf<JWTClaims['aal']>().toEqualTypeOf<
+      'aal1' | 'aal2' | 'aal3' | undefined
+    >()
+    expectTypeOf<JWTClaims['is_anonymous']>().toEqualTypeOf<
+      boolean | undefined
+    >()
+    expectTypeOf<JWTClaims['session_id']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<JWTClaims['client_id']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<JWTClaims['scope']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<JWTClaims['nbf']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<JWTClaims['jti']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<JWTClaims['phone']>().toEqualTypeOf<string | undefined>()
+  })
+
+  it('accepts a Supabase Auth OAuth access token payload', () => {
+    const claims: JWTClaims = {
+      sub: '00000000-0000-0000-0000-000000000000',
+      iss: 'https://ref.supabase.co/auth/v1',
+      aud: 'authenticated',
+      exp: 1,
+      iat: 0,
+      role: 'authenticated',
+      email: 'user@example.com',
+      phone: '',
+      aal: 'aal2',
+      amr: [
+        { method: 'password', timestamp: 0 },
+        { method: 'totp', timestamp: 1 },
+      ],
+      session_id: '11111111-1111-1111-1111-111111111111',
+      is_anonymous: false,
+      client_id: '22222222-2222-2222-2222-222222222222',
+      scope: 'openid email',
+      app_metadata: { provider: 'email' },
+      user_metadata: {},
+    }
+    void claims
+  })
+
+  it('still reaches custom claims through the index signature', () => {
+    expectTypeOf<JWTClaims['tenant_id']>().toEqualTypeOf<unknown>()
   })
 })
