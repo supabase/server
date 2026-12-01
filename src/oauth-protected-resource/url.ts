@@ -198,8 +198,9 @@ export function fromSupabaseUrl(supabaseUrl: string): string {
  * `fallback` run. That is the one place the library derives a URL itself, so
  * an error it throws leaves here marked as an `oauthProtectedResource`
  * construction failure: `withOAuthProtectedResource` answers it as the JSON
- * error response, the escape hatches `resourceMetadataResponse` and
- * `unauthorizedResponse` throw it as-is, and `withSupabase`'s boundary lets
+ * error response, the escape hatches `resourceMetadataResponse`,
+ * `unauthorizedResponse` and `insufficientScopeResponse` throw it as-is, and
+ * `withSupabase`'s boundary lets
  * it pass. A throw from the caller's function is never marked.
  *
  * @internal

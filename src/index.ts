@@ -95,10 +95,12 @@ export type {
 export { fromSupabaseUrl } from './oauth-protected-resource/url.js'
 export type { UrlOption } from './oauth-protected-resource/url.js'
 export {
+  insufficientScopeResponse,
   resourceMetadataResponse,
   unauthorizedResponse,
 } from './oauth-protected-resource/responses.js'
 export type {
+  InsufficientScopeResponseOptions,
   ResourceMetadataOptions,
   UnauthorizedResponseOptions,
 } from './oauth-protected-resource/types.js'

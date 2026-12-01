@@ -257,7 +257,7 @@ Set `SUPABASE_SECRET_KEY`, or add a `"default"` entry to `SUPABASE_SECRET_KEYS`,
 
 `withOAuthProtectedResource` is running outside Supabase Edge Functions, where it can't derive the resource URL from the request. It answers every request with a 500, except the `OPTIONS` preflight on the metadata route. The resource URL backs the metadata document, the `WWW-Authenticate` challenge, and `ctx.oauthProtectedResource` alike. Pass `resourceServer`; `hint` shows the shape. `withOAuthProtectedResource` treats the environment as Edge Functions when `SUPABASE_FUNCTION_SLUG` or `SB_EXECUTION_ID` is set, or when the host runtime is Deno. `details.runtime` carries the runtime name the SDK detected.
 
-The escape hatches `resourceMetadataResponse` and `unauthorizedResponse` throw this error rather than returning it. `withSupabase` does not catch it either. Its boundary answers only its own client-construction failures.
+The escape hatches `resourceMetadataResponse`, `unauthorizedResponse` and `insufficientScopeResponse` throw this error rather than returning it. `withSupabase` does not catch it either. Its boundary answers only its own client-construction failures.
 
 ### `MISSING_AUTHORIZATION_SERVER`
 

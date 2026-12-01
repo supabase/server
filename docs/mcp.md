@@ -111,7 +111,7 @@ The project must have the OAuth 2.1 server enabled, dynamic client registration 
 
 ## Escape hatches
 
-For custom routing, the pieces behind the middleware are exported on `@supabase/server/oauth-protected-resource`: `resourceMetadataResponse(req, options?)` returns the metadata document, `unauthorizedResponse(req, options?)` returns a `401` with the `WWW-Authenticate` header.
+For custom routing, the pieces behind the middleware are exported on `@supabase/server/oauth-protected-resource`: `resourceMetadataResponse(req, options?)` returns the metadata document, `unauthorizedResponse(req, options?)` returns a `401` with the `WWW-Authenticate` header, and `insufficientScopeResponse(req, { scope })` returns a `403` with `error="insufficient_scope"` for step-up authorization. `unauthorizedResponse` also takes the RFC 6750 `error`, `errorDescription` and `scope` auth-params; the MCP authorization spec reads `scope` from the `401` challenge to choose the scopes to request.
 
 ## Limits
 
