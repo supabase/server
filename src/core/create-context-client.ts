@@ -27,6 +27,9 @@ import { resolveEnv } from './resolve-env.js'
  *
  * @throws {@link index.EnvError} If `SUPABASE_URL` is missing or the specified publishable key is not found.
  *
+ * Pass `authClient: false` when the handler never calls `client.auth`, to skip
+ * building the auth client. See {@link index.CreateContextClientOptions}.
+ *
  * @example With verified auth
  * ```ts
  * const { data: auth } = await verifyAuth(request, { auth: 'user' })
@@ -64,11 +67,21 @@ export function createContextClient<Database = UntypedDatabase>(
   delete safeHeaders.Authorization
   delete safeHeaders.apikey
 
+  // With `authClient: false`, the verified token also goes in as `accessToken`,
+  // so supabase-js skips building the unused auth client. The Authorization
+  // header below stays: it takes precedence in supabase-js's fetch wrapper
+  // and keeps the token on requests from versions without `accessToken`.
+  const accessToken =
+    token && options?.authClient === false
+      ? () => Promise.resolve(token)
+      : undefined
+
   // supabaseOptions uses `string` for schema; createClient<Database> expects a narrower type.
   return createClient<Database>(resolved.url, anonKey, {
     ...supabaseOptions,
-    // Stripped — token injection is managed via the Authorization header from verified credentials.
-    accessToken: undefined,
+    // A caller-supplied `accessToken` is stripped — token injection is managed
+    // from verified credentials only.
+    accessToken,
     global: {
       ...supabaseOptions?.global,
       clientInfo: buildClientInfo(supabaseOptions),

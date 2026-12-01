@@ -135,6 +135,8 @@ Configured with:
 - User's JWT as `Authorization: Bearer` header (when `auth.token` is provided)
 - `persistSession: false`, `autoRefreshToken: false`, `detectSessionInUrl: false`
 
+`authClient: false` skips building the client's `auth` (GoTrue) client when `auth.token` is provided, by also passing the token to supabase-js as `accessToken`. That makes building the client cheaper and hands Realtime the token directly. Accessing `client.auth` then throws, so leave it on (the default) if the handler calls `supabase.auth.getUser()` or another `auth` method.
+
 ### createAdminClient
 
 ```ts
@@ -662,6 +664,7 @@ interface ClientAuth {
 interface CreateContextClientOptions {
   auth?: ClientAuth
   env?: Partial<SupabaseEnv>
+  authClient?: boolean // default true
   supabaseOptions?: SupabaseClientOptions<string>
 }
 ```

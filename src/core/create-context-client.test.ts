@@ -168,4 +168,71 @@ describe('createContextClient', () => {
     })
     expect(client).toBeDefined()
   })
+
+  describe('authClient', () => {
+    function recordingFetch() {
+      const calls: Headers[] = []
+      const fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(new Headers(init?.headers))
+        return new Response('[]', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return { calls, fetch }
+    }
+
+    it('builds the auth client by default', () => {
+      const client = createContextClient({
+        auth: { token: 'user-token' },
+        env: validEnv,
+      })
+      expect(typeof client.auth.getUser).toBe('function')
+    })
+
+    it('skips the auth client with authClient: false and a token', () => {
+      const client = createContextClient({
+        auth: { token: 'user-token' },
+        env: validEnv,
+        authClient: false,
+      })
+      expect(() => client.auth.getUser).toThrow(/accessToken/)
+    })
+
+    it('keeps the auth client with authClient: false and no token', () => {
+      const client = createContextClient({
+        env: validEnv,
+        authClient: false,
+      })
+      expect(typeof client.auth.getUser).toBe('function')
+    })
+
+    it('sends the verified token on data requests with authClient: false', async () => {
+      const { calls, fetch } = recordingFetch()
+      const client = createContextClient({
+        auth: { token: 'user-token' },
+        env: validEnv,
+        authClient: false,
+        supabaseOptions: { global: { fetch } },
+      })
+      await client.from('items').select('*')
+      expect(calls).toHaveLength(1)
+      expect(calls[0]!.get('Authorization')).toBe('Bearer user-token')
+      expect(calls[0]!.get('apikey')).toBe('sb_publishable_xyz')
+    })
+
+    it('still strips a caller-supplied accessToken', async () => {
+      const { calls, fetch } = recordingFetch()
+      const client = createContextClient({
+        env: validEnv,
+        supabaseOptions: {
+          global: { fetch },
+          accessToken: async () => 'forged-token',
+        },
+      })
+      await client.from('items').select('*')
+      expect(calls[0]!.get('Authorization')).not.toBe('Bearer forged-token')
+      expect(typeof client.auth.getUser).toBe('function')
+    })
+  })
 })
