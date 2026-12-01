@@ -16,6 +16,7 @@ import type {
   AuthModeWithKey,
   AuthResult,
   Credentials,
+  SessionCheck,
   SupabaseEnv,
 } from '../types.js'
 import { resolveEnv } from './resolve-env.js'
@@ -62,6 +63,15 @@ export interface VerifyCredentialsOptions {
    * which `fromSupabaseUrl(url)` builds from a project URL.
    */
   issuer?: string | string[]
+  /**
+   * Optional check that a verified user token's session is still active, run
+   * after the signature and claims are verified and before anything is
+   * contributed. Return `false` to reject the token as `INVALID_JWT` with the
+   * reason "its session has ended", for example when its `session_id` is on a
+   * sign-out denylist or its `jti` was revoked. A throw propagates to the
+   * caller. Applies to `user` mode only.
+   */
+  sessionCheck?: SessionCheck
 
   /** Optional environment overrides (passed through to {@link resolveEnv}). */
   env?: Partial<SupabaseEnv>
@@ -281,6 +291,7 @@ async function tryMode(
       const verified = await verifyUserJwt(credentials.token, env.jwks, {
         audience: options?.audience,
         issuer: options?.issuer,
+        sessionCheck: options?.sessionCheck,
       })
       if (!verified.ok) {
         const { failure } = verified

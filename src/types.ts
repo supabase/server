@@ -242,6 +242,17 @@ export interface JWTClaims {
 }
 
 /**
+ * A check that a verified user token's session is still active. Receives the
+ * verified claims; return `false` (or a promise of `false`) to reject the
+ * token. Use it for revocation the signature cannot express: a `session_id`
+ * denylist kept on sign-out, a lookup of active sessions for sensitive
+ * routes, or `jti` revocation for OAuth access tokens.
+ *
+ * @category Types
+ */
+export type SessionCheck = (claims: JWTClaims) => boolean | Promise<boolean>
+
+/**
  * Normalized, camelCase view of the authenticated user's identity.
  *
  * Derived from {@link JWTClaims}. For the full Supabase `User` object
@@ -321,6 +332,15 @@ export interface WithSupabaseConfig extends ShortCircuitConfig {
    * which `fromSupabaseUrl(url)` builds from a project URL.
    */
   issuer?: string | string[]
+  /**
+   * Optional check that a verified user token's session is still active, run
+   * after the signature and claims are verified and before anything is
+   * contributed. Return `false` to reject the token as `INVALID_JWT` with the
+   * reason "its session has ended", for example when its `session_id` is on a
+   * sign-out denylist or its `jti` was revoked. A throw propagates to the
+   * caller. Applies to `user` mode only.
+   */
+  sessionCheck?: SessionCheck
 
   /**
    * Override auto-detected environment variables. Useful for testing

@@ -206,4 +206,34 @@ describe('withClaims', () => {
       'the configured "audience" option is empty',
     )
   })
+
+  it('rejects with sessionCheck in withClaims', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256')
+    const publicJwk = await exportJWK(publicKey)
+    publicJwk.alg = 'RS256'
+    publicJwk.kid = 'claims-session-test'
+    const testJwks = { keys: [publicJwk] }
+    const token = await new SignJWT({ sub: 'user-123', session_id: 'ended' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'claims-session-test' })
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey)
+
+    const handler = withClaims(
+      {
+        jwks: testJwks,
+        sessionCheck: (claims) => claims.session_id !== 'ended',
+      },
+      async (_req, ctx) => Response.json({ sub: ctx.jwtClaims?.sub }),
+    )
+    const res = await handler(requestWithToken(token))
+    expect(res.status).toBe(401)
+    expect((await res.json()).message).toContain('its session has ended')
+
+    const open = withClaims(
+      { jwks: testJwks, sessionCheck: () => true },
+      async (_req, ctx) => Response.json({ sub: ctx.jwtClaims?.sub }),
+    )
+    expect((await open(requestWithToken(token))).status).toBe(200)
+  })
 })

@@ -853,6 +853,39 @@ describe('withSupabase config without a middleware option', () => {
 })
 
 describe('withSupabase audience and issuer validation', () => {
+  it('rejects a token whose session the sessionCheck ends', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256')
+    const publicJwk = await exportJWK(publicKey)
+    publicJwk.alg = 'RS256'
+    publicJwk.kid = 'with-supabase-session-test'
+    const testJwks = { keys: [publicJwk] }
+    const token = await new SignJWT({ sub: 'user-123', session_id: 'ended' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'with-supabase-session-test' })
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey)
+    let reached = false
+    const handler = withSupabase(
+      {
+        auth: 'user',
+        env: { ...baseEnv, jwks: testJwks },
+        sessionCheck: async (claims) => claims.session_id !== 'ended',
+      },
+      async () => {
+        reached = true
+        return Response.json({ ok: true })
+      },
+    )
+    const res = await handler(
+      new Request('http://localhost', {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    )
+    expect(res.status).toBe(401)
+    expect(res.headers.get(ErrorCodeHeader)).toBe('INVALID_JWT')
+    expect(reached).toBe(false)
+  })
+
   it('validates audience and issuer when configured', async () => {
     const { privateKey, publicKey } = await generateKeyPair('RS256')
     const publicJwk = await exportJWK(publicKey)

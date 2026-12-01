@@ -10,7 +10,7 @@ import {
   type JWTVerifyOptions,
 } from 'jose'
 
-import type { JWTClaims, UserClaims } from '../types.js'
+import type { JWTClaims, SessionCheck, UserClaims } from '../types.js'
 
 /**
  * Converts raw {@link JWTClaims} (snake_case) to a normalized {@link UserClaims} (camelCase).
@@ -272,6 +272,7 @@ const MalformedTokenHint =
 export interface VerifyUserJwtOptions {
   audience?: string | string[]
   issuer?: string | string[]
+  sessionCheck?: SessionCheck
 }
 
 /**
@@ -369,6 +370,7 @@ export async function verifyUserJwt(
     }
   }
 
+  let jwtClaims: JWTClaims
   try {
     const jwkResolver = getJwksResolver(jwks)
     let payload: JWTPayload | null = null
@@ -437,8 +439,7 @@ export async function verifyUserJwt(
         },
       }
     }
-    const jwtClaims = payload as unknown as JWTClaims
-    return { ok: true, jwtClaims, userClaims: jwtClaimsToUserClaims(jwtClaims) }
+    jwtClaims = payload as unknown as JWTClaims
   } catch (e) {
     const code = joseErrorCode(e)
     // A JWKS that could not be fetched or parsed is a server / upstream fault.
@@ -468,4 +469,22 @@ export async function verifyUserJwt(
       failure: { kind: 'token', ...describeJoseFailure(e), jwt, cause: e },
     }
   }
+
+  // Outside the try block: a throw from the caller's check is the caller's
+  // and must not be reported as a token or JWKS failure.
+  if (options?.sessionCheck && !(await options.sessionCheck(jwtClaims))) {
+    return {
+      ok: false,
+      failure: {
+        kind: 'token',
+        reason: 'its session has ended',
+        hint:
+          'The token verified, but the configured "sessionCheck" rejected its session, for example ' +
+          'after sign-out. Sign in again to get a token for an active session.',
+        jwt,
+      },
+    }
+  }
+
+  return { ok: true, jwtClaims, userClaims: jwtClaimsToUserClaims(jwtClaims) }
 }

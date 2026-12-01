@@ -19,7 +19,11 @@ import {
   MissingCredentialsError,
   UnusableCredentialError,
 } from '../../errors.js'
-import type { JWTClaims, ShortCircuitConfig } from '../../types.js'
+import type {
+  JWTClaims,
+  SessionCheck,
+  ShortCircuitConfig,
+} from '../../types.js'
 
 /**
  * Configuration for {@link withRequiredClaims}.
@@ -44,6 +48,13 @@ export interface WithRequiredClaimsConfig extends ShortCircuitConfig {
    * `fromSupabaseUrl(url)` builds from a project URL.
    */
   issuer?: string | string[]
+  /**
+   * Optional check that the verified token's session is still active, run
+   * after the signature and claims are verified. Return `false` to reject the
+   * token as `INVALID_JWT` with the reason "its session has ended". A throw
+   * propagates to the caller.
+   */
+  sessionCheck?: SessionCheck
 }
 
 /**
@@ -161,6 +172,7 @@ export const withRequiredClaims: Middleware<
     const verified = await verifyUserJwt(token, jwks, {
       audience: config?.audience,
       issuer: config?.issuer,
+      sessionCheck: config?.sessionCheck,
     })
     if (!verified.ok) {
       const { failure } = verified
