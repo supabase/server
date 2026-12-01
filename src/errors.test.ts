@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { buildProblemDetails, problemTitle } from './error-response.js'
+
 import {
   AuthError,
   EnvError,
@@ -197,5 +199,31 @@ describe('Errors factory map', () => {
     expect(error.details).toEqual({ max: 4, waitedMs: 10_000 })
     expect(error.hint).toMatch(/ctx\.supabase/)
     expect(error.docs).toContain('#postgres_pool_busy')
+  })
+})
+
+describe('Problem Details rendering', () => {
+  it('derives a readable, stable title from the code', () => {
+    expect(problemTitle('INVALID_JWT')).toBe('Invalid JWT')
+    expect(problemTitle('JWKS_NOT_CONFIGURED')).toBe('JWKS not configured')
+    expect(problemTitle('MISSING_SUPABASE_URL')).toBe('Missing Supabase URL')
+    expect(problemTitle('INVALID_API_KEY')).toBe('Invalid API key')
+    expect(problemTitle('POSTGRES_POOL_BUSY')).toBe('Postgres pool busy')
+  })
+
+  it('maps the error fields onto the RFC 9457 members', () => {
+    const error = Errors[MissingSupabaseURLError]()
+    const problem = buildProblemDetails(error)
+    expect(problem).toMatchObject({
+      type: error.docs,
+      title: 'Missing Supabase URL',
+      status: error.status,
+      detail: error.message,
+      code: MissingSupabaseURLError,
+    })
+    if (error.hint) expect(problem.hint).toBe(error.hint)
+    expect(buildProblemDetails(error, { detailed: false })).not.toHaveProperty(
+      'hint',
+    )
   })
 })

@@ -217,6 +217,44 @@ describe('withSupabase', () => {
         expect(error!.details).toBeDefined()
       })
     })
+
+    describe("errors: { format: 'problem' }", () => {
+      it('answers with an RFC 9457 Problem Details document', async () => {
+        const res = await errorResponse({ errors: { format: 'problem' } })
+        expect(res.status).toBe(401)
+        expect(res.headers.get('Content-Type')).toBe('application/problem+json')
+        expect(res.headers.get(ErrorCodeHeader)).toBe(MissingCredentialsError)
+        expect(await res.json()).toEqual({
+          type: expect.stringContaining('#missing_credentials'),
+          title: 'Missing credentials',
+          status: 401,
+          detail: expect.stringContaining('[@supabase/server] '),
+          code: MissingCredentialsError,
+          hint: expect.any(String),
+          details: expect.any(Object),
+        })
+      })
+
+      it('drops hint and details but keeps type with detailed: false', async () => {
+        const res = await errorResponse({
+          errors: { format: 'problem', detailed: false },
+        })
+        const body = await res.json()
+        expect(Object.keys(body).sort()).toEqual([
+          'code',
+          'detail',
+          'status',
+          'title',
+          'type',
+        ])
+      })
+
+      it('keeps the default body with format: json', async () => {
+        const res = await errorResponse({ errors: { format: 'json' } })
+        expect(res.headers.get('Content-Type')).toContain('application/json')
+        expect((await res.json()).source).toBe('@supabase/server')
+      })
+    })
   })
 
   it.each(['handler', 'pipeline'] as const)(

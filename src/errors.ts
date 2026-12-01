@@ -104,6 +104,35 @@ export interface ErrorPayload {
 export type MinimalErrorPayload = Pick<ErrorPayload, 'code' | 'message'>
 
 /**
+ * RFC 9457 Problem Details body produced when `errors: { format: 'problem' }`
+ * is set. Sent as `application/problem+json`.
+ *
+ * @category Errors
+ */
+export interface ProblemDetailsPayload {
+  /** The documentation URL for this code, which identifies the problem type. */
+  type: string
+
+  /** Short, human-readable summary of the problem type, derived from `code`. */
+  title: string
+
+  /** The HTTP status code. */
+  status: number
+
+  /** Human-readable explanation of this occurrence: the error's `message`. */
+  detail: string
+
+  /** Machine-readable error code, also sent as the `x-supabase-server-error` header. */
+  code: string
+
+  /** Actionable next step. Omitted when there isn't one or `detailed` is `false`. */
+  hint?: string
+
+  /** Structured, non-sensitive diagnostics. Omitted when there are none or `detailed` is `false`. */
+  details?: Record<string, unknown>
+}
+
+/**
  * Base class for every error `@supabase/server` produces.
  *
  * Catch this to handle anything originating from this library, regardless of

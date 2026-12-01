@@ -581,10 +581,13 @@ interface WithSupabaseConfig {
 ```ts
 interface ErrorResponseConfig {
   detailed?: boolean // default: true
+  format?: 'json' | 'problem' // default: 'json'
 }
 ```
 
 `detailed: false` reduces the error response body to `code` and `message` alone, dropping `source`, `hint`, `docs`, and `details`. The status and `x-supabase-server-error` header are unaffected, and the error object itself keeps everything. Accepted as `errors` by `withSupabase` and by every middleware that answers directly: `withClaims`, `withRequiredClaims`, `withPostgresClient`, `withPostgresAdminClient`, `withOAuthProtectedResource`. See [`error-handling.md`](error-handling.md#trimming-the-response-body).
+
+`format: 'problem'` answers with an RFC 9457 Problem Details document as `application/problem+json`: `type` (the code's documentation URL), `title` (derived from the code, such as `Invalid JWT`), `status`, `detail` (the message) and `code`, plus `hint` and `details` as extension members unless `detailed` is `false`. See [`error-handling.md`](error-handling.md#problem-details).
 
 ### SupabaseEnv
 

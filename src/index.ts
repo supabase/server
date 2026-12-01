@@ -161,6 +161,7 @@ export type {
   AuthFailureContext,
   ErrorPayload,
   MinimalErrorPayload,
+  ProblemDetailsPayload,
   ReceivedCredentials,
   SupabaseServerErrorOptions,
 } from './errors.js'
