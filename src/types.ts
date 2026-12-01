@@ -321,6 +321,14 @@ export interface WithSupabaseConfig extends ShortCircuitConfig {
    * which `fromSupabaseUrl(url)` builds from a project URL.
    */
   issuer?: string | string[]
+  /**
+   * Leeway for the time-based claims (`exp` and `nbf`) in `user` mode,
+   * as seconds or a `jose` time span such as `'5s'`. Use it when this
+   * server's clock may run ahead of or behind Supabase Auth's.
+   *
+   * @defaultValue `0`
+   */
+  clockTolerance?: number | string
 
   /**
    * Override auto-detected environment variables. Useful for testing

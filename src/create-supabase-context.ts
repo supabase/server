@@ -48,6 +48,7 @@ export async function createSupabaseContext<Database = UntypedDatabase>(
     allow: options?.allow,
     audience: options?.audience,
     issuer: options?.issuer,
+    clockTolerance: options?.clockTolerance,
     env: options?.env,
   })
   if (error) {

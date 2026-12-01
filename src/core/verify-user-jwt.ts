@@ -138,7 +138,8 @@ function describeJoseFailure(error: unknown): { reason: string; hint: string } {
         reason: 'the token has expired',
         hint:
           'Refresh the session on the client (supabase.auth.refreshSession()) and retry with the new ' +
-          'access token. If tokens appear to expire immediately, check the server clock for skew.',
+          'access token. If tokens appear to expire immediately, check the server clock for skew, ' +
+          'or allow a few seconds with the "clockTolerance" option.',
       }
     case 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED':
       return {
@@ -250,7 +251,7 @@ export function describeClaimFailure(error: unknown): {
       reason: 'its "nbf" claim is in the future',
       hint:
         'The token is not valid yet. Check the server clock for skew against Supabase Auth, ' +
-        'then retry once "nbf" has passed.',
+        'or allow a few seconds with the "clockTolerance" option, then retry once "nbf" has passed.',
     }
   }
 
@@ -272,6 +273,7 @@ const MalformedTokenHint =
 export interface VerifyUserJwtOptions {
   audience?: string | string[]
   issuer?: string | string[]
+  clockTolerance?: number | string
 }
 
 /**
@@ -376,6 +378,7 @@ export async function verifyUserJwt(
     const verifyOptions: JWTVerifyOptions = {
       audience: options?.audience,
       issuer: options?.issuer,
+      clockTolerance: options?.clockTolerance,
     }
 
     // Symmetric algorithm requires importing the shared secret

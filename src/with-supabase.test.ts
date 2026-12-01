@@ -853,6 +853,42 @@ describe('withSupabase config without a middleware option', () => {
 })
 
 describe('withSupabase audience and issuer validation', () => {
+  it('applies clockTolerance to user tokens', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256')
+    const publicJwk = await exportJWK(publicKey)
+    publicJwk.alg = 'RS256'
+    publicJwk.kid = 'with-supabase-clock-test'
+    const testJwks = { keys: [publicJwk] }
+    const now = Math.floor(Date.now() / 1000)
+    const token = await new SignJWT({ sub: 'user-123', role: 'authenticated' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'with-supabase-clock-test' })
+      .setIssuedAt(now - 60)
+      .setExpirationTime(now - 5)
+      .sign(privateKey)
+    const request = () =>
+      new Request('http://localhost', {
+        headers: { authorization: `Bearer ${token}` },
+      })
+
+    const strict = withSupabase(
+      { auth: 'user', env: { ...baseEnv, jwks: testJwks } },
+      async (_req, ctx) => Response.json({ sub: ctx.userClaims?.id }),
+    )
+    expect((await strict(request())).status).toBe(401)
+
+    const tolerant = withSupabase(
+      {
+        auth: 'user',
+        clockTolerance: '30s',
+        env: { ...baseEnv, jwks: testJwks },
+      },
+      async (_req, ctx) => Response.json({ sub: ctx.userClaims?.id }),
+    )
+    const res = await tolerant(request())
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ sub: 'user-123' })
+  })
+
   it('validates audience and issuer when configured', async () => {
     const { privateKey, publicKey } = await generateKeyPair('RS256')
     const publicJwk = await exportJWK(publicKey)

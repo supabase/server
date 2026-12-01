@@ -627,6 +627,50 @@ describe('verifyCredentials', () => {
       expect(result.error).not.toBeNull()
       expect(result.error!.code).toBe(InvalidJwtError)
     })
+
+    it('applies clockTolerance to exp and nbf', async () => {
+      const { privateKey, publicKey } = await generateKeyPair('RS256')
+      const publicJwk = await exportJWK(publicKey)
+      publicJwk.alg = 'RS256'
+      publicJwk.kid = 'clock-tolerance-key'
+      const skewJwks = { keys: [publicJwk] }
+      const now = Math.floor(Date.now() / 1000)
+      const sign = (claims: { exp: number; nbf?: number }) => {
+        const jwt = new SignJWT({ sub: 'user-123' })
+          .setProtectedHeader({ alg: 'RS256', kid: 'clock-tolerance-key' })
+          .setIssuedAt(now - 60)
+          .setExpirationTime(claims.exp)
+        if (claims.nbf !== undefined) jwt.setNotBefore(claims.nbf)
+        return jwt.sign(privateKey)
+      }
+      const justExpired = await sign({ exp: now - 5 })
+      const notYetValid = await sign({ exp: now + 3600, nbf: now + 5 })
+
+      for (const token of [justExpired, notYetValid]) {
+        const strict = await verifyCredentials(
+          { token, apikey: null },
+          { auth: 'user', env: makeEnv({ jwks: skewJwks }) },
+        )
+        expect(strict.error!.code).toBe(InvalidJwtError)
+        expect(strict.error!.hint).toContain('"clockTolerance"')
+
+        for (const clockTolerance of [30, '30s']) {
+          const tolerant = await verifyCredentials(
+            { token, apikey: null },
+            { auth: 'user', clockTolerance, env: makeEnv({ jwks: skewJwks }) },
+          )
+          expect(tolerant.error).toBeNull()
+          expect(tolerant.data!.userClaims!.id).toBe('user-123')
+        }
+      }
+
+      const longExpired = await sign({ exp: now - 600 })
+      const stillRejected = await verifyCredentials(
+        { token: longExpired, apikey: null },
+        { auth: 'user', clockTolerance: 30, env: makeEnv({ jwks: skewJwks }) },
+      )
+      expect(stillRejected.error!.code).toBe(InvalidJwtError)
+    })
   })
 
   describe('user mode without a JWKS source', () => {

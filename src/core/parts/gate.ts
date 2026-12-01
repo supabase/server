@@ -39,6 +39,7 @@ export const withAuthGate: Middleware<
       allow: config.allow,
       audience: config.audience,
       issuer: config.issuer,
+      clockTolerance: config.clockTolerance,
       env: config.env,
     })
     if (error) return errorResponse(error, { errors: config.errors })
