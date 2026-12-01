@@ -908,10 +908,10 @@ describe('verifyCredentials', () => {
       expect(result.error!.code).toBe(JwksFetchFailedError)
     })
 
-    it('replaces the cached resolver when the URL changes', async () => {
-      // Second tenant with its own keypair. The resolver cache is single-slot
-      // keyed by URL string; if a refactor breaks that comparison, the second
-      // verify would (incorrectly) reuse the first URL's resolver and fail.
+    it('uses the key set for each configured URL', async () => {
+      // Second tenant with its own keypair. The resolver cache is keyed by URL
+      // string; if a refactor breaks that lookup, a verify would (incorrectly)
+      // reuse the other URL's resolver and fail.
       const keyPairB = await generateKeyPair('RS256')
       const publicJwkB = await exportJWK(keyPairB.publicKey)
       publicJwkB.alg = 'RS256'
@@ -953,7 +953,100 @@ describe('verifyCredentials', () => {
       expect(a.data!.userClaims!.id).toBe('user-remote')
       expect(b.error).toBeNull()
       expect(b.data!.userClaims!.id).toBe('user-remote-b')
+
+      // A warm lookup for A must return A's resolver without a refetch.
+      const aAgain = await verifyCredentials(
+        { token: tokenA, apikey: null },
+        { auth: 'user', env: makeEnv({ jwks: urlA }) },
+      )
+      expect(aAgain.error).toBeNull()
+      expect(aAgain.data!.userClaims!.id).toBe('user-remote')
       expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps a resolver per URL when requests alternate between two URLs', async () => {
+      // A single-slot cache would drop A's resolver when B arrives and
+      // refetch A's key set on the next A request.
+      const urlA = new URL('https://jwks-alternate-a.example/jwks.json')
+      const urlB = new URL('https://jwks-alternate-b.example/jwks.json')
+      const token = validTokens.at(0)!
+
+      for (const jwksUrl of [urlA, urlB, urlA, urlB, urlA]) {
+        const result = await verifyCredentials(
+          { token, apikey: null },
+          { auth: 'user', env: makeEnv({ jwks: jwksUrl }) },
+        )
+        expect(result.error).toBeNull()
+      }
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not refetch for unknown-kid tokens alternating between two URLs during the cooldown', async () => {
+      const urlA = new URL('https://jwks-alternate-forged-a.example/jwks.json')
+      const urlB = new URL('https://jwks-alternate-forged-b.example/jwks.json')
+
+      // Warm both resolvers so each is inside jose's cooldown window.
+      for (const jwksUrl of [urlA, urlB]) {
+        const warm = await verifyCredentials(
+          { token: validTokens.at(0)!, apikey: null },
+          { auth: 'user', env: makeEnv({ jwks: jwksUrl }) },
+        )
+        expect(warm.error).toBeNull()
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+
+      // A kid that is in neither key set. Before signature verification, jose
+      // would refetch for it unless the resolver is cooling down.
+      const { privateKey } = await generateKeyPair('RS256')
+      const unknownKidToken = await new SignJWT({ sub: 'attacker' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'unknown-kid' })
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(privateKey)
+
+      for (let index = 0; index < 10; index++) {
+        const result = await verifyCredentials(
+          { token: unknownKidToken, apikey: null },
+          {
+            auth: 'user',
+            env: makeEnv({ jwks: index % 2 === 0 ? urlA : urlB }),
+          },
+        )
+        expect(result.error).not.toBeNull()
+        expect(result.error!.code).toBe(InvalidJwtError)
+      }
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('evicts the least recently used resolver once 16 URLs are cached', async () => {
+      const urls = Array.from(
+        { length: 17 },
+        (_, index) => new URL(`https://jwks-evict-${index}.example/jwks.json`),
+      )
+      const token = validTokens.at(0)!
+      const verify = (jwksUrl: URL) =>
+        verifyCredentials(
+          { token, apikey: null },
+          { auth: 'user', env: makeEnv({ jwks: jwksUrl }) },
+        )
+
+      for (const jwksUrl of urls.slice(0, 16)) {
+        expect((await verify(jwksUrl)).error).toBeNull()
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(16)
+
+      // Touch the first URL so the second becomes least recently used.
+      expect((await verify(urls[0])).error).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(16)
+
+      // A 17th URL evicts the second one, not the first.
+      expect((await verify(urls[16])).error).toBeNull()
+      expect((await verify(urls[0])).error).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(17)
+      expect((await verify(urls[1])).error).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(18)
     })
 
     it('fetches the key set before verifying an HS256 token on a cold resolver', async () => {
