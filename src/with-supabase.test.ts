@@ -825,6 +825,17 @@ describe('withOAuthProtectedResource placement', () => {
         withRequestId(withOAuthProtectedResource(oauthCfg, ok)),
       ),
     ).toThrow(outOfOrder)
+    // At distance the types catch only an arrow that reads `ctx`, and the
+    // error is a `ctx` mismatch or an implicit `any`, not middleware-order.
+    // One line, so the directive covers where each TypeScript version reports it.
+    // prettier-ignore
+    expect(() =>
+      withSupabase(
+        { auth: 'user', env: baseEnv },
+        // @ts-expect-error — fails to compile, though not with the middleware-order message
+        withRequestId(withOAuthProtectedResource(oauthCfg, async (_req, ctx) => new Response(ctx.oauthProtectedResource.resourceMetadataUrl))),
+      ),
+    ).toThrow(outOfOrder)
   })
 
   it("refuses it after a gate that admits anonymous requests too (auth: 'none')", () => {
