@@ -6,29 +6,29 @@ In cookie-based frameworks like Next.js, Nuxt, SvelteKit, and Remix, the user's 
 
 The recommended pattern is to **compose `@supabase/server` with [`@supabase/ssr`](https://github.com/supabase/ssr)**:
 
-- `@supabase/ssr` owns the cookie session lifecycle — reads cookies, writes cookies, and handles refresh-token rotation via middleware.
+- `@supabase/ssr` owns the cookie session lifecycle — reads cookies, writes cookies, and handles refresh-token rotation in the proxy (`middleware` before Next.js 16).
 - `@supabase/server` adds JWT verification (`verifyCredentials`), an RLS-scoped server client (`createContextClient`), and a service-role client (`createAdminClient`) on top.
 
 You hand `@supabase/ssr`'s fresh access token to `verifyCredentials`, then build typed clients from the result.
 
 ## How the pieces fit
 
-1. **`@supabase/ssr` middleware** runs on every request and refreshes the access token cookie. Without it, the cookie goes stale, `verifyCredentials` rejects expired tokens, and the user appears logged out — even with a valid refresh token. (Server Components can't write cookies, which is why the refresh has to happen in middleware.)
+1. **The `@supabase/ssr` proxy** runs before matched requests, including prefetches, and refreshes the access token cookie. Without it, the cookie goes stale, `verifyCredentials` rejects expired tokens, and the user appears logged out — even with a valid refresh token. (Server Components can't write cookies, which is why the refresh has to happen in the proxy.)
 2. **`@supabase/ssr` `createServerClient`** runs inside your Server Component / Route Handler, reads the (now-fresh) cookie, and exposes `auth.getSession()` / `auth.getUser()`.
 3. **`verifyCredentials`** from `@supabase/server/core` cryptographically verifies that access token against JWKS and returns the parsed claims.
 4. **`createContextClient`** builds an RLS-scoped `supabase-js` client bound to the verified token.
 5. **`createAdminClient`** builds a service-role client (no token needed).
 
-## Step 1 — `@supabase/ssr` middleware (refresh-token rotation)
+## Step 1 — `@supabase/ssr` proxy (refresh-token rotation)
 
-This middleware is required. It refreshes the access token cookie before any Server Component or Route Handler runs:
+This proxy is required. It refreshes the access token cookie before any Server Component or Route Handler runs. Next.js 16 calls the file `proxy.ts` and the function `proxy`; before Next.js 16 the same code lives in `middleware.ts` as `export async function middleware`.
 
 ```ts
-// middleware.ts
+// proxy.ts
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -52,8 +52,9 @@ export async function middleware(request: NextRequest) {
     },
   )
 
-  // Triggers refresh-token rotation and writes the new cookies via setAll.
-  await supabase.auth.getUser()
+  // Refreshes the session when the access token has expired, writes the new
+  // cookies via setAll, and verifies the token against the project JWKS.
+  await supabase.auth.getClaims()
 
   return supabaseResponse
 }
@@ -63,11 +64,13 @@ export const config = {
 }
 ```
 
-If you skip this middleware, the cookie's access token will eventually expire and `verifyCredentials` will reject the request.
+If you skip the proxy, the cookie's access token will eventually expire and `verifyCredentials` will reject the request.
+
+`getClaims()` refreshes the session the same way `getUser()` does, but verifies an asymmetrically signed token locally against the JWKS instead of calling Supabase Auth on every request. For the matcher and the rest of the setup, follow the [`@supabase/ssr` Next.js guide](https://supabase.com/docs/guides/auth/server-side/nextjs).
 
 ## Step 2 — composed adapter
 
-The adapter reads the (middleware-refreshed) cookie via `@supabase/ssr`, then hands the access token to `@supabase/server`'s primitives. The return shape matches the high-level `createSupabaseContext`, so callers see a familiar `{ supabase, supabaseAdmin, userClaims, jwtClaims, authMode }` bundle.
+The adapter reads the (proxy-refreshed) cookie via `@supabase/ssr`, then hands the access token to `@supabase/server`'s primitives. The return shape matches the high-level `createSupabaseContext`, so callers see a familiar `{ supabase, supabaseAdmin, userClaims, jwtClaims, authMode }` bundle.
 
 ```ts
 // lib/supabase/context.ts
@@ -96,65 +99,47 @@ function resolveNextEnv(): Partial<SupabaseEnv> {
   }
 }
 
-let cachedJwks: SupabaseEnv['jwks'] = null
-
-async function getJwks(supabaseUrl: string): Promise<SupabaseEnv['jwks']> {
-  if (cachedJwks) return cachedJwks
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/.well-known/jwks.json`)
-    if (!res.ok) return null
-    cachedJwks = await res.json()
-    return cachedJwks
-  } catch {
-    return null
-  }
-}
-
 export async function createSupabaseContext(
   options: { auth?: AuthModeWithKey | AuthModeWithKey[] } = { auth: 'user' },
 ): Promise<
   { data: SupabaseContext; error: null } | { data: null; error: Error }
 > {
-  const nextEnv = resolveNextEnv()
+  // No `jwks` here: the core primitives derive the JWKS endpoint from `url`
+  // and fetch and cache the key set themselves (see "JWKS resolution").
+  const env = resolveNextEnv()
 
-  if (!nextEnv.url || !nextEnv.publishableKeys?.default) {
+  if (!env.url || !env.publishableKeys?.default) {
     return {
       data: null,
       error: new Error('Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY'),
     }
   }
 
-  // Read the @supabase/ssr session cookie. The middleware above has already
-  // refreshed the access token, so getSession() returns a fresh JWT.
+  // Read the @supabase/ssr session cookie. The proxy above has already
+  // refreshed the access token, so getSession() returns a fresh JWT, and
+  // verifyCredentials below checks its signature.
   const cookieStore = await cookies()
-  const ssrClient = createServerClient(
-    nextEnv.url,
-    nextEnv.publishableKeys.default,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll()
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options),
-            )
-          } catch {
-            // Server Components can't write cookies — middleware handles it.
-          }
-        },
+  const ssrClient = createServerClient(env.url, env.publishableKeys.default, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll()
+      },
+      setAll(cookiesToSet) {
+        try {
+          cookiesToSet.forEach(({ name, value, options }) =>
+            cookieStore.set(name, value, options),
+          )
+        } catch {
+          // Server Components can't write cookies — the proxy handles it.
+        }
       },
     },
-  )
+  })
 
   const {
     data: { session },
   } = await ssrClient.auth.getSession()
   const token = session?.access_token ?? null
-
-  const jwks = await getJwks(nextEnv.url)
-  const env: Partial<SupabaseEnv> = { ...nextEnv, jwks }
 
   const { data: auth, error } = await verifyCredentials(
     { token, apikey: null },
@@ -205,39 +190,22 @@ function resolveEnvFromFramework(): Partial<SupabaseEnv> {
     url: url ?? undefined,
     publishableKeys: publishableKey ? { default: publishableKey } : {},
     secretKeys: secretKey ? { default: secretKey } : {},
-    // JWKS: either set SUPABASE_JWKS env var, or fetch it (see below)
+    // No jwks: derived from url unless SUPABASE_JWKS(_URL) is set (see below)
   }
 }
 ```
 
 ## JWKS resolution
 
-JWT verification requires a JWKS (JSON Web Key Set). Two options:
+JWT verification requires a JWKS (JSON Web Key Set). With only the project URL configured, there is nothing to do: the core primitives derive the endpoint `{url}/auth/v1/.well-known/jwks.json` and verify against it through `jose`'s `createRemoteJWKSet`. The resolver is cached across requests, keeps the key set in memory, and refetches when a token carries a key ID it has not seen, so a signing key rotation is picked up without a restart. Don't fetch and cache the JWKS by hand: a module-level copy never refetches, and every token signed with a new key is rejected until the process restarts.
 
-**Option 1: Set the `SUPABASE_JWKS` environment variable.** This is auto-available on the Supabase platform and in local CLI. If set, the core primitives pick it up automatically — no extra code needed.
+To use a different source, set one of these (see [Environment variables](./environment-variables.md#jwks-source) for the order):
 
-**Option 2: Fetch from the well-known endpoint and cache.** Useful when deploying to environments where `SUPABASE_JWKS` isn't set:
+- `SUPABASE_JWKS`: the key set as inline JSON. Auto-available on the Supabase platform and in the local CLI.
+- `SUPABASE_JWKS_URL`: another JWKS endpoint.
+- `SUPABASE_PUBLIC_URL`: the external URL of a self-hosted stack, used for the derivation instead of `SUPABASE_URL`.
 
-```ts
-import type { SupabaseEnv } from '@supabase/server'
-
-let cachedJwks: SupabaseEnv['jwks'] = null
-
-async function getJwks(supabaseUrl: string): Promise<SupabaseEnv['jwks']> {
-  if (cachedJwks) return cachedJwks
-
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/.well-known/jwks.json`)
-    if (!res.ok) return null
-    cachedJwks = await res.json()
-    return cachedJwks
-  } catch {
-    return null
-  }
-}
-```
-
-The cache lives in module scope, so it persists across requests for the lifetime of the server process. For serverless environments (e.g., Vercel), the cache is per-invocation — consider using an external cache or always setting `SUPABASE_JWKS`.
+Or pass `env.jwks` (a key set or a `URL`) to the core primitives.
 
 ## Usage
 
@@ -303,4 +271,4 @@ The adapter above is Next.js-specific only in how it wires `@supabase/ssr`'s coo
 - **Remix:** parse cookies from `request.headers.get('cookie')` and emit them via `Set-Cookie` in the response.
 - **Nuxt:** use `useCookie` / `getCookie` / `setCookie` from `h3` inside server routes.
 
-Everything else — env bridging, JWKS fetching, `verifyCredentials`, client creation — stays the same.
+Everything else — env bridging, JWKS resolution, `verifyCredentials`, client creation — stays the same.
