@@ -232,6 +232,54 @@ describe('resourceMetadataResponse', () => {
     expect(body.resource).toBe('https://example.com/functions/v1/my-fn')
     expect(body.authorization_servers).toEqual(['https://example.com/auth/v1'])
   })
+
+  it('omits scopes_supported and resource_documentation by default', async () => {
+    const body = await resourceMetadataResponse(
+      req('GET', '/my-fn/oauth-protected-resource'),
+    ).json()
+    expect(body).not.toHaveProperty('scopes_supported')
+    expect(body).not.toHaveProperty('resource_documentation')
+  })
+
+  it('writes scopesSupported and resourceDocumentation as RFC 9728 fields', async () => {
+    const body = await resourceMetadataResponse(
+      req('GET', '/my-fn/oauth-protected-resource'),
+      {
+        scopesSupported: ['openid', 'mcp:tools'],
+        resourceDocumentation: 'https://example.com/docs/mcp',
+      },
+    ).json()
+    expect(body.scopes_supported).toEqual(['openid', 'mcp:tools'])
+    expect(body.resource_documentation).toBe('https://example.com/docs/mcp')
+  })
+
+  it('writes an empty scopesSupported list as given', async () => {
+    const body = await resourceMetadataResponse(
+      req('GET', '/my-fn/oauth-protected-resource'),
+      { scopesSupported: [] },
+    ).json()
+    expect(body.scopes_supported).toEqual([])
+  })
+
+  it('merges metadata under the computed fields', async () => {
+    const body = await resourceMetadataResponse(
+      req('GET', '/my-fn/oauth-protected-resource'),
+      {
+        resource: 'https://example.com/functions/v1/my-fn',
+        scopesSupported: ['mcp:tools'],
+        metadata: {
+          resource_name: 'Example MCP',
+          resource: 'https://evil.example.com',
+          bearer_methods_supported: ['query'],
+          scopes_supported: ['admin'],
+        },
+      },
+    ).json()
+    expect(body.resource_name).toBe('Example MCP')
+    expect(body.resource).toBe('https://example.com/functions/v1/my-fn')
+    expect(body.bearer_methods_supported).toEqual(['header'])
+    expect(body.scopes_supported).toEqual(['mcp:tools'])
+  })
 })
 
 describe('unauthorizedResponse', () => {
@@ -327,6 +375,23 @@ describe('withOAuthProtectedResource - resourceServer / authorizationServer', ()
     expect(body.authorization_servers).toEqual([
       'https://example.clerk.accounts.dev',
     ])
+  })
+
+  it('advertises scopesSupported, resourceDocumentation and metadata', async () => {
+    const res = await withOAuthProtectedResource(
+      {
+        resourceServer: 'https://api.example.com/mcp',
+        scopesSupported: ['openid', 'mcp:tools'],
+        resourceDocumentation: 'https://example.com/docs/mcp',
+        metadata: { resource_name: 'Example MCP' },
+      },
+      passthrough,
+    )(req('GET', '/api/mcp/oauth-protected-resource'))
+    const body = await res.json()
+    expect(body.scopes_supported).toEqual(['openid', 'mcp:tools'])
+    expect(body.resource_documentation).toBe('https://example.com/docs/mcp')
+    expect(body.resource_name).toBe('Example MCP')
+    expect(body.resource).toBe('https://api.example.com/mcp')
   })
 
   it('fromSupabaseUrl appends the Auth path, and tolerates it already being there', () => {

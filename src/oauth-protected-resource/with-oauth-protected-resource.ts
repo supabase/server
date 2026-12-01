@@ -51,6 +51,23 @@ export interface OAuthProtectedResourceConfig extends ShortCircuitConfig {
    * directly.
    */
   authorizationServer?: UrlOption
+  /**
+   * Scopes to advertise as `scopes_supported` in the metadata document
+   * (RFC 9728 §2). MCP clients read it to choose the scopes to request when
+   * the `WWW-Authenticate` challenge names none. Omitted when unset.
+   */
+  scopesSupported?: string[]
+  /**
+   * Developer documentation URL to advertise as `resource_documentation`
+   * (RFC 9728 §2). Omitted when unset.
+   */
+  resourceDocumentation?: string
+  /**
+   * Further RFC 9728 metadata fields to advertise as given, such as
+   * `resource_name` or `resource_policy_uri`. Computed fields win over keys
+   * of the same name.
+   */
+  metadata?: Record<string, unknown>
 }
 
 /**
@@ -181,6 +198,9 @@ export const withOAuthProtectedResource: Middleware<
               authorizationServers: [
                 getAuthUrl(req, config?.authorizationServer),
               ],
+              scopesSupported: config?.scopesSupported,
+              resourceDocumentation: config?.resourceDocumentation,
+              metadata: config?.metadata,
             })
           }
           resourceMetadataUrl = getResourceMetadataUrl(

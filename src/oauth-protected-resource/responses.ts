@@ -35,7 +35,9 @@ export function unauthorizedResponse(
 
 /**
  * RFC 9728 OAuth Protected Resource Metadata response.
- * Advertises the authorization server, resource URI, and bearer methods supported.
+ * Advertises the authorization server, resource URI, and bearer methods
+ * supported, plus `scopes_supported`, `resource_documentation` and any
+ * further `metadata` fields when they are passed.
  * URLs default to the Edge Functions derivation and throw off platform; pass
  * `resource` / `authorizationServers` to override.
  *
@@ -52,9 +54,16 @@ export function resourceMetadataResponse(
 
   return new Response(
     JSON.stringify({
+      ...options?.metadata,
       resource,
       authorization_servers: authorizationServers,
       bearer_methods_supported: ['header'],
+      ...(options?.scopesSupported !== undefined && {
+        scopes_supported: options.scopesSupported,
+      }),
+      ...(options?.resourceDocumentation !== undefined && {
+        resource_documentation: options.resourceDocumentation,
+      }),
     }),
     {
       status: 200,
