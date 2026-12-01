@@ -12,7 +12,11 @@ import {
   MissingResourceServerError,
 } from '../errors.js'
 import { withSupabase } from '../with-supabase.js'
-import { resourceMetadataResponse, unauthorizedResponse } from './responses.js'
+import {
+  insufficientScopeResponse,
+  resourceMetadataResponse,
+  unauthorizedResponse,
+} from './responses.js'
 import { isEdgeFunctions } from './runtime.js'
 import { fromSupabaseUrl } from './url.js'
 import { withOAuthProtectedResource } from './with-oauth-protected-resource.js'
@@ -260,6 +264,93 @@ describe('unauthorizedResponse', () => {
     })
     expect(res.headers.get('WWW-Authenticate')).toBe(
       'Bearer resource_metadata="https://x.example.com/a%22b/oauth-protected-resource"',
+    )
+  })
+
+  it('appends error, error_description and scope after resource_metadata', () => {
+    const url = 'https://example.com/mcp/oauth-protected-resource'
+    const res = unauthorizedResponse(req('POST', '/my-fn'), {
+      resourceMetadataUrl: url,
+      error: 'invalid_token',
+      errorDescription: 'The access token expired',
+      scope: ['openid', 'mcp:tools'],
+    })
+    expect(res.status).toBe(401)
+    expect(res.headers.get('WWW-Authenticate')).toBe(
+      `Bearer resource_metadata="${url}", error="invalid_token", ` +
+        'error_description="The access token expired", scope="openid mcp:tools"',
+    )
+  })
+
+  it('accepts scope as a space-delimited string and skips an empty one', () => {
+    const url = 'https://example.com/mcp/oauth-protected-resource'
+    expect(
+      unauthorizedResponse(req('POST', '/my-fn'), {
+        resourceMetadataUrl: url,
+        scope: 'openid mcp:tools',
+      }).headers.get('WWW-Authenticate'),
+    ).toBe(`Bearer resource_metadata="${url}", scope="openid mcp:tools"`)
+    expect(
+      unauthorizedResponse(req('POST', '/my-fn'), {
+        resourceMetadataUrl: url,
+        scope: [],
+      }).headers.get('WWW-Authenticate'),
+    ).toBe(`Bearer resource_metadata="${url}"`)
+  })
+
+  it('escapes quotes and backslashes and drops non-printable characters', () => {
+    const url = 'https://example.com/mcp/oauth-protected-resource'
+    const res = unauthorizedResponse(req('POST', '/my-fn'), {
+      resourceMetadataUrl: url,
+      errorDescription: 'say "hi" \\ bye\r\nX-Injected: 1 – ok',
+    })
+    expect(res.headers.get('WWW-Authenticate')).toBe(
+      `Bearer resource_metadata="${url}", ` +
+        'error_description="say \\"hi\\" \\\\ byeX-Injected: 1  ok"',
+    )
+  })
+})
+
+describe('insufficientScopeResponse', () => {
+  it('returns 403 with an RFC 6750 insufficient_scope challenge', async () => {
+    const url = 'https://example.com/mcp/oauth-protected-resource'
+    const res = insufficientScopeResponse(req('POST', '/my-fn'), {
+      scope: ['mcp:tools', 'mcp:admin'],
+      errorDescription: 'This tool needs mcp:admin',
+      resourceMetadataUrl: url,
+    })
+    expect(res.status).toBe(403)
+    expect(res.headers.get('Content-Type')).toBe('application/json')
+    expect(res.headers.get('WWW-Authenticate')).toBe(
+      'Bearer error="insufficient_scope", ' +
+        'error_description="This tool needs mcp:admin", ' +
+        `scope="mcp:tools mcp:admin", resource_metadata="${url}"`,
+    )
+    expect(await res.json()).toEqual({ error: 'Forbidden' })
+  })
+
+  it('derives the resource metadata URL from the request by default', () => {
+    const res = insufficientScopeResponse(req('POST', '/my-fn'), {
+      scope: 'mcp:tools',
+    })
+    const wwwAuth = res.headers.get('WWW-Authenticate') ?? ''
+    expect(wwwAuth).toMatch(
+      /^Bearer error="insufficient_scope", scope="mcp:tools", resource_metadata="/,
+    )
+    expect(wwwAuth).toContain('/my-fn/oauth-protected-resource"')
+  })
+
+  it('is left as is by withOAuthProtectedResource', async () => {
+    const url = 'https://example.com/mcp/oauth-protected-resource'
+    const res = await withOAuthProtectedResource(async (request) =>
+      insufficientScopeResponse(request, {
+        scope: 'mcp:tools',
+        resourceMetadataUrl: url,
+      }),
+    )(req('POST', '/my-fn'))
+    expect(res.status).toBe(403)
+    expect(res.headers.get('WWW-Authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="mcp:tools", resource_metadata="${url}"`,
     )
   })
 })

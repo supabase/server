@@ -483,7 +483,7 @@ function fromSupabaseUrl(supabaseUrl: string): string
 
 Turns a project URL (`https://<ref>.supabase.co`) into its Auth issuer (`…/auth/v1`) for `authorizationServer`. Tolerates a value that already carries the `/auth/v1` path.
 
-### resourceMetadataResponse / unauthorizedResponse
+### resourceMetadataResponse / unauthorizedResponse / insufficientScopeResponse
 
 ```ts
 function resourceMetadataResponse(
@@ -492,11 +492,26 @@ function resourceMetadataResponse(
 ): Response
 function unauthorizedResponse(
   req: Request,
-  options?: { resourceMetadataUrl?: string },
+  options?: {
+    resourceMetadataUrl?: string
+    error?: string
+    errorDescription?: string
+    scope?: string | readonly string[]
+  },
+): Response
+function insufficientScopeResponse(
+  req: Request,
+  options: {
+    scope: string | readonly string[]
+    errorDescription?: string
+    resourceMetadataUrl?: string
+  },
 ): Response
 ```
 
 The building blocks behind the middleware, for custom routing. Defaults derive from the request as above.
+
+`unauthorizedResponse` writes `error`, `errorDescription` and `scope` as the RFC 6750 §3 auth-params `error`, `error_description` and `scope` after `resource_metadata`, each only when set. `insufficientScopeResponse` returns a `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…", resource_metadata="…"` (RFC 6750 §3.1), the response the MCP authorization spec uses to start step-up authorization. A `scope` array is joined with spaces. Values are written as quoted strings: `"` and `\` are escaped, and characters outside printable ASCII are dropped, since RFC 6750 allows none in these parameters.
 
 ## Types
 
