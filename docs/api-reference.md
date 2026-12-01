@@ -467,11 +467,14 @@ Contributes `ctx.oauthProtectedResource.resourceMetadataUrl`, the resolved absol
 
 ### OAuthProtectedResourceConfig
 
-| Option                | Type                  | Default on Supabase Edge Functions                                                                       | Default elsewhere                                                                                                                                                                       |
-| --------------------- | --------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resourceServer`      | `UrlOption`           | Public origin from `X-Forwarded-*` (or `SUPABASE_PUBLIC_URL`) + `/functions/v1/{SUPABASE_FUNCTION_SLUG}` | None. Every request except the metadata route's `OPTIONS` preflight is answered with a 500 and code `MISSING_RESOURCE_SERVER` (`MissingResourceServerError`).                           |
-| `authorizationServer` | `UrlOption`           | Public origin + `/auth/v1`                                                                               | `SUPABASE_PUBLIC_URL`, then `SUPABASE_URL`, each + `/auth/v1`. Short-circuits with a 500 and code `MISSING_AUTHORIZATION_SERVER` (`MissingAuthorizationServerError`) if neither is set. |
-| `errors`              | `ErrorResponseConfig` | `{ detailed: true }`                                                                                     | `{ detailed: true }`                                                                                                                                                                    |
+| Option                  | Type                      | Default on Supabase Edge Functions                                                                       | Default elsewhere                                                                                                                                                                       |
+| ----------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resourceServer`        | `UrlOption`               | Public origin from `X-Forwarded-*` (or `SUPABASE_PUBLIC_URL`) + `/functions/v1/{SUPABASE_FUNCTION_SLUG}` | None. Every request except the metadata route's `OPTIONS` preflight is answered with a 500 and code `MISSING_RESOURCE_SERVER` (`MissingResourceServerError`).                           |
+| `authorizationServer`   | `UrlOption`               | Public origin + `/auth/v1`                                                                               | `SUPABASE_PUBLIC_URL`, then `SUPABASE_URL`, each + `/auth/v1`. Short-circuits with a 500 and code `MISSING_AUTHORIZATION_SERVER` (`MissingAuthorizationServerError`) if neither is set. |
+| `scopesSupported`       | `string[]`                | None; `scopes_supported` is omitted                                                                      | None; `scopes_supported` is omitted                                                                                                                                                     |
+| `resourceDocumentation` | `string`                  | None; `resource_documentation` is omitted                                                                | None; `resource_documentation` is omitted                                                                                                                                               |
+| `metadata`              | `Record<string, unknown>` | None                                                                                                     | None                                                                                                                                                                                    |
+| `errors`                | `ErrorResponseConfig`     | `{ detailed: true }`                                                                                     | `{ detailed: true }`                                                                                                                                                                    |
 
 `UrlOption` is `string | ((req: Request) => string)`. Without `SUPABASE_FUNCTION_SLUG` the resource path is reconstructed from the request path with `/functions/v1` restored; a request at the root path with no slug short-circuits with a 500 and code `MISSING_RESOURCE_SERVER`. `errors` (an [`ErrorResponseConfig`](#errorresponseconfig)) trims the body of those 500s.
 
@@ -488,7 +491,13 @@ Turns a project URL (`https://<ref>.supabase.co`) into its Auth issuer (`…/aut
 ```ts
 function resourceMetadataResponse(
   req: Request,
-  options?: { resource?: string; authorizationServers?: string[] },
+  options?: {
+    resource?: string
+    authorizationServers?: string[]
+    scopesSupported?: string[]
+    resourceDocumentation?: string
+    metadata?: Record<string, unknown>
+  },
 ): Response
 function unauthorizedResponse(
   req: Request,
@@ -496,7 +505,7 @@ function unauthorizedResponse(
 ): Response
 ```
 
-The building blocks behind the middleware, for custom routing. Defaults derive from the request as above.
+The building blocks behind the middleware, for custom routing. Defaults derive from the request as above. `scopesSupported` and `resourceDocumentation` are written as the RFC 9728 fields `scopes_supported` and `resource_documentation` only when set. `metadata` adds further RFC 9728 fields as given, and the computed fields win over keys of the same name.
 
 ## Types
 

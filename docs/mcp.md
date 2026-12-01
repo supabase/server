@@ -64,11 +64,11 @@ Order matters.
 
 `withOAuthProtectedResource()` runs **before** the auth gate, so it sees unauthenticated requests. It does two things:
 
-| Request                                       | Response                                                                                               |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET {resource}/oauth-protected-resource`     | RFC 9728 Protected Resource Metadata (`resource`, `authorization_servers`, `bearer_methods_supported`) |
-| `OPTIONS {resource}/oauth-protected-resource` | `204` with permissive CORS headers, so browser-based clients can read the document cross-origin        |
-| Any response from below with status `401`     | Adds `WWW-Authenticate: Bearer resource_metadata="…"` unless the handler already set one               |
+| Request                                       | Response                                                                                                                                                                   |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET {resource}/oauth-protected-resource`     | RFC 9728 Protected Resource Metadata (`resource`, `authorization_servers`, `bearer_methods_supported`, and `scopes_supported` or `resource_documentation` when configured) |
+| `OPTIONS {resource}/oauth-protected-resource` | `204` with permissive CORS headers, so browser-based clients can read the document cross-origin                                                                            |
+| Any response from below with status `401`     | Adds `WWW-Authenticate: Bearer resource_metadata="…"` unless the handler already set one                                                                                   |
 
 That header is how a client that hit a `401` finds the metadata, and through it the authorization server, without guessing URLs. It is generic OAuth middleware; the only MCP-specific detail is that the preflight allows the `mcp-protocol-version` request header.
 
@@ -94,14 +94,19 @@ withOAuthProtectedResource({
 - `resourceServer`: the public URL of this endpoint. Required off Edge Functions. Without it, every request except the `OPTIONS` preflight on the metadata route is answered with a 500 and code `MISSING_RESOURCE_SERVER`.
 - `authorizationServer`: the OAuth issuer. Falls back to `SUPABASE_PUBLIC_URL`, then `SUPABASE_URL`, each with `/auth/v1`; the metadata route answers with a 500 and code `MISSING_AUTHORIZATION_SERVER` if neither is set. `fromSupabaseUrl(projectUrl)` builds it from a project URL. A non-Supabase OAuth 2.1 server (Clerk, WorkOS, Auth0) works too.
 
-Both accept a string or `(req: Request) => string` (`UrlOption`). The full config:
+Both URL options accept a string or `(req: Request) => string` (`UrlOption`). The full config:
 
-| Option                | Type        | Default on Edge Functions             | Default elsewhere                                                                                                  |
-| --------------------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `resourceServer`      | `UrlOption` | `{public origin}/functions/v1/{slug}` | none; `500` with code `MISSING_RESOURCE_SERVER` on every request but the metadata `OPTIONS` preflight              |
-| `authorizationServer` | `UrlOption` | `{public origin}/auth/v1`             | `SUPABASE_PUBLIC_URL`, then `SUPABASE_URL`, each `+ /auth/v1`; else `500` with code `MISSING_AUTHORIZATION_SERVER` |
+| Option                  | Type                      | Default on Edge Functions             | Default elsewhere                                                                                                  |
+| ----------------------- | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `resourceServer`        | `UrlOption`               | `{public origin}/functions/v1/{slug}` | none; `500` with code `MISSING_RESOURCE_SERVER` on every request but the metadata `OPTIONS` preflight              |
+| `authorizationServer`   | `UrlOption`               | `{public origin}/auth/v1`             | `SUPABASE_PUBLIC_URL`, then `SUPABASE_URL`, each `+ /auth/v1`; else `500` with code `MISSING_AUTHORIZATION_SERVER` |
+| `scopesSupported`       | `string[]`                | none                                  | none                                                                                                               |
+| `resourceDocumentation` | `string`                  | none                                  | none                                                                                                               |
+| `metadata`              | `Record<string, unknown>` | none                                  | none                                                                                                               |
 
 Either 500 is the library's JSON error response, with the code in the `x-supabase-server-error` header and a `hint` naming the option to set; see [`docs/error-handling.md`](error-handling.md#enverror-codes). A throw from a `resourceServer` or `authorizationServer` function you supplied is yours and propagates. `errors: { detailed: false }` trims either body to `code` and `message`.
+
+`scopesSupported` and `resourceDocumentation` are written to the metadata document as `scopes_supported` and `resource_documentation` (RFC 9728 §2) only when set. MCP clients read `scopes_supported` to choose the scopes to request when the `401` challenge names none. `metadata` adds further RFC 9728 fields as given, such as `resource_name`; the computed fields win over keys of the same name.
 
 The middleware contributes `ctx.oauthProtectedResource.resourceMetadataUrl`, the resolved metadata URL, to the downstream context.
 
