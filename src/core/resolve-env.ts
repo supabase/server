@@ -4,20 +4,68 @@ import { EnvError, Errors, MissingSupabaseURLError } from '../errors.js'
 import type { SupabaseEnv } from '../types.js'
 
 /**
+ * The environment variables this package reads.
+ * @internal
+ */
+type EnvVarName =
+  | 'SUPABASE_URL'
+  | 'SUPABASE_PUBLIC_URL'
+  | 'SUPABASE_PUBLISHABLE_KEY'
+  | 'SUPABASE_PUBLISHABLE_KEYS'
+  | 'SUPABASE_SECRET_KEY'
+  | 'SUPABASE_SECRET_KEYS'
+  | 'SUPABASE_JWKS'
+  | 'SUPABASE_JWKS_URL'
+
+/**
+ * Reads one of the known variables from `process.env` by its literal name.
+ *
+ * Each read is a static member access (`process.env.SUPABASE_URL`), never a
+ * computed one (`process.env[name]`). Bundlers that track environment reads,
+ * such as Next.js for durable `"use cache"` entries, can then list exactly
+ * which variables this module depends on. A computed read makes them assume
+ * the module could read any variable.
+ *
+ * @internal
+ */
+function getProcessEnvVar(name: EnvVarName): string | undefined {
+  if (typeof process === 'undefined' || !process.env) return undefined
+  switch (name) {
+    case 'SUPABASE_URL':
+      return process.env.SUPABASE_URL
+    case 'SUPABASE_PUBLIC_URL':
+      return process.env.SUPABASE_PUBLIC_URL
+    case 'SUPABASE_PUBLISHABLE_KEY':
+      return process.env.SUPABASE_PUBLISHABLE_KEY
+    case 'SUPABASE_PUBLISHABLE_KEYS':
+      return process.env.SUPABASE_PUBLISHABLE_KEYS
+    case 'SUPABASE_SECRET_KEY':
+      return process.env.SUPABASE_SECRET_KEY
+    case 'SUPABASE_SECRET_KEYS':
+      return process.env.SUPABASE_SECRET_KEYS
+    case 'SUPABASE_JWKS':
+      return process.env.SUPABASE_JWKS
+    case 'SUPABASE_JWKS_URL':
+      return process.env.SUPABASE_JWKS_URL
+    default: {
+      const unknown: never = name
+      return unknown
+    }
+  }
+}
+
+/**
  * Reads an environment variable from the current runtime (Deno, Node.js, or Bun).
  * Cloudflare Workers require node-compat or passing values via `overrides`.
  * @internal
  */
-function getEnvVar(name: string): string | undefined {
+function getEnvVar(name: EnvVarName): string | undefined {
   // Deno runtime
   if (typeof Deno !== 'undefined' && Deno.env?.get) {
     return Deno.env.get(name)
   }
   // Node.js / Workers / Bun
-  if (typeof process !== 'undefined' && process.env) {
-    return process.env[name]
-  }
-  return undefined
+  return getProcessEnvVar(name)
 }
 
 /**
@@ -49,8 +97,8 @@ function parseKeys(raw: string | undefined): Record<string, string> {
  * @internal
  */
 function resolveKeys(
-  singularVar: string,
-  pluralVar: string,
+  singularVar: EnvVarName,
+  pluralVar: EnvVarName,
 ): Record<string, string> {
   const plural = getEnvVar(pluralVar)
   if (plural) return parseKeys(plural)
