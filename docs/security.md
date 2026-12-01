@@ -62,8 +62,9 @@ JWT verification in `user` mode works as follows:
 3. Verification uses `jose`'s `jwtVerify`. An inline key set needs no network. A URL source is fetched on first use and cached in memory under jose's cooldown and max-age rules; the endpoint must be `https://`, or `http://` on a loopback host
 4. If `audience` is configured, the token's `aud` claim must match
 5. If `issuer` is configured, the token's `iss` claim must match
-6. The token must contain a `sub` (subject) claim to be considered valid
-7. On success, the decoded claims are available as `ctx.userClaims` and `ctx.jwtClaims`
+6. The token's `exp` and `nbf` claims are checked against the server clock, with the leeway set by `clockTolerance` (none by default)
+7. The token must contain a `sub` (subject) claim to be considered valid
+8. On success, the decoded claims are available as `ctx.userClaims` and `ctx.jwtClaims`
 
 If no JWKS source resolves (no inline key set, no URL, and no project URL that passes the transport rule), `user` mode is unavailable and always rejects requests.
 

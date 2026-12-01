@@ -344,6 +344,33 @@ describe('withRequiredClaims', () => {
         'the configured "audience" option is empty',
       )
     })
+
+    it('passes clockTolerance through in withRequiredClaims', async () => {
+      const { privateKey, publicKey } = await generateKeyPair('RS256')
+      const publicJwk = await exportJWK(publicKey)
+      publicJwk.alg = 'RS256'
+      publicJwk.kid = 'req-claims-clock-test'
+      const testJwks = { keys: [publicJwk] }
+      const now = Math.floor(Date.now() / 1000)
+      const justExpired = await new SignJWT({ sub: 'user-123' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'req-claims-clock-test' })
+        .setIssuedAt(now - 60)
+        .setExpirationTime(now - 5)
+        .sign(privateKey)
+
+      const strict = withRequiredClaims({ jwks: testJwks }, async (_req, ctx) =>
+        Response.json({ sub: ctx.jwtClaims.sub }),
+      )
+      expect((await strict(requestWithToken(justExpired))).status).toBe(401)
+
+      const tolerant = withRequiredClaims(
+        { jwks: testJwks, clockTolerance: 30 },
+        async (_req, ctx) => Response.json({ sub: ctx.jwtClaims.sub }),
+      )
+      const res = await tolerant(requestWithToken(justExpired))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ sub: 'user-123' })
+    })
   })
 })
 

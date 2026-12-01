@@ -37,6 +37,14 @@ export interface WithClaimsConfig extends ShortCircuitConfig {
    * `fromSupabaseUrl(url)` builds from a project URL.
    */
   issuer?: string | string[]
+  /**
+   * Leeway for the time-based claims (`exp` and `nbf`), as seconds or a
+   * `jose` time span such as `'5s'`. Use it when this server's clock may run
+   * ahead of or behind Supabase Auth's.
+   *
+   * @defaultValue `0`
+   */
+  clockTolerance?: number | string
 }
 
 /**
@@ -114,6 +122,7 @@ export const withClaims: Middleware<
     const verified = await verifyUserJwt(token, jwks, {
       audience: config?.audience,
       issuer: config?.issuer,
+      clockTolerance: config?.clockTolerance,
     })
     if (!verified.ok) {
       const { failure } = verified
