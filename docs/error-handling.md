@@ -433,3 +433,31 @@ try {
   }
 }
 ```
+
+### After a serialization boundary
+
+`instanceof` only works on the error object itself. Once an error has been serialized (`JSON.stringify`, React's serialization of a `"use cache"` result, a Server Function result or Client Component props), what arrives is the `toJSON()` payload: a plain object on which `instanceof` is `false`, and which has no `status` and no class `name`.
+
+`serializeError` turns an error into plain data that keeps both, and the guards `isSupabaseServerError`, `isAuthError`, `isEnvError` and `isPostgresPoolError` accept an error instance as well as that plain data:
+
+```ts
+import { isAuthError, serializeError } from '@supabase/server'
+import { verifyCredentials } from '@supabase/server/core'
+
+async function verify(token: string) {
+  'use cache'
+  const { data, error } = await verifyCredentials(
+    { token, apikey: null },
+    { auth: 'user' },
+  )
+  return { data, error: error ? serializeError(error) : null }
+}
+
+const { data, error } = await verify(token)
+if (isAuthError(error)) {
+  // error.code, error.status, error.hint, error.docs and error.details are all there
+  return Response.json({ code: error.code }, { status: error.status })
+}
+```
+
+The guards do not match the bare `toJSON()` payload, because it cannot say which class it came from or which status it carries. They also hold across two copies of the package in one process, where `instanceof` fails.

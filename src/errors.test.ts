@@ -6,12 +6,17 @@ import {
   Errors,
   ErrorSource,
   InvalidCredentialsError,
+  isAuthError,
+  isEnvError,
+  isPostgresPoolError,
+  isSupabaseServerError,
   MissingDefaultSecretKeyError,
   MissingSecretKeyError,
   MissingSupabaseURLError,
   PostgresConnectPausedError,
   PostgresPoolBusyError,
   PostgresPoolError,
+  serializeError,
   SupabaseServerError,
 } from './errors.js'
 
@@ -197,5 +202,130 @@ describe('Errors factory map', () => {
     expect(error.details).toEqual({ max: 4, waitedMs: 10_000 })
     expect(error.hint).toMatch(/ctx\.supabase/)
     expect(error.docs).toContain('#postgres_pool_busy')
+  })
+})
+
+describe('serializeError and the structural guards', () => {
+  const auth = new AuthError('bad token', 'INVALID_JWT', 401, {
+    hint: 'refresh',
+    details: { alg: 'ES256' },
+  })
+  const env = Errors[MissingSupabaseURLError]()
+  const pool = Errors[PostgresPoolBusyError]({ max: 4, waitedMs: 10_000 })
+
+  /** What a serialization boundary hands over: plain data, no prototype chain. */
+  const roundTrip = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+  it('toJSON is unchanged: no name and no status', () => {
+    expect(Object.keys(auth.toJSON())).toEqual([
+      'source',
+      'code',
+      'message',
+      'hint',
+      'docs',
+      'details',
+    ])
+  })
+
+  it('serializeError adds the class name and the status to the toJSON payload', () => {
+    expect(serializeError(auth)).toEqual({
+      ...auth.toJSON(),
+      name: 'AuthError',
+      status: 401,
+    })
+    expect(serializeError(env)).toMatchObject({ name: 'EnvError', status: 500 })
+    expect(serializeError(pool)).toMatchObject({
+      name: 'PostgresPoolError',
+      status: 503,
+    })
+  })
+
+  it('keeps a status that differs from the class default', () => {
+    const misconfigured = new AuthError('no keys', 'NO_KEYS_CONFIGURED', 500)
+    expect(roundTrip(serializeError(misconfigured)).status).toBe(500)
+  })
+
+  it('guards accept instances', () => {
+    expect(isSupabaseServerError(auth)).toBe(true)
+    expect(isSupabaseServerError(env)).toBe(true)
+    expect(isSupabaseServerError(pool)).toBe(true)
+    expect(isAuthError(auth)).toBe(true)
+    expect(isEnvError(env)).toBe(true)
+    expect(isPostgresPoolError(pool)).toBe(true)
+  })
+
+  it('guards accept serialized errors after a round trip, where instanceof fails', () => {
+    const wire = {
+      auth: roundTrip(serializeError(auth)),
+      env: roundTrip(serializeError(env)),
+      pool: roundTrip(serializeError(pool)),
+    }
+
+    expect(wire.auth).not.toBeInstanceOf(AuthError)
+    expect(isSupabaseServerError(wire.auth)).toBe(true)
+    expect(isSupabaseServerError(wire.env)).toBe(true)
+    expect(isSupabaseServerError(wire.pool)).toBe(true)
+    expect(isAuthError(wire.auth)).toBe(true)
+    expect(isEnvError(wire.env)).toBe(true)
+    expect(isPostgresPoolError(wire.pool)).toBe(true)
+
+    expect(wire.auth).toMatchObject({
+      code: 'INVALID_JWT',
+      status: 401,
+      hint: 'refresh',
+      details: { alg: 'ES256' },
+    })
+  })
+
+  it('guards tell the classes apart in both forms', () => {
+    for (const value of [auth, roundTrip(serializeError(auth))]) {
+      expect(isEnvError(value)).toBe(false)
+      expect(isPostgresPoolError(value)).toBe(false)
+    }
+    for (const value of [env, roundTrip(serializeError(env))]) {
+      expect(isAuthError(value)).toBe(false)
+      expect(isPostgresPoolError(value)).toBe(false)
+    }
+    // An AuthError that carries an environment code is still an AuthError.
+    const wrapped = new AuthError(env.message, env.code, 500)
+    expect(isAuthError(roundTrip(serializeError(wrapped)))).toBe(true)
+    expect(isEnvError(roundTrip(serializeError(wrapped)))).toBe(false)
+  })
+
+  it('guards reject everything else', () => {
+    const serialized = serializeError(auth)
+    const withoutStatus: Record<string, unknown> = { ...serialized }
+    delete withoutStatus.status
+    const withoutName: Record<string, unknown> = { ...serialized }
+    delete withoutName.name
+
+    for (const value of [
+      null,
+      undefined,
+      'AuthError',
+      401,
+      new Error('boom'),
+      {},
+      // the bare toJSON payload has no name and no status
+      roundTrip(auth),
+      withoutStatus,
+      withoutName,
+      { ...serialized, source: 'another-library' },
+      { ...serialized, status: '401' },
+    ]) {
+      expect(isSupabaseServerError(value)).toBe(false)
+      expect(isAuthError(value)).toBe(false)
+      expect(isEnvError(value)).toBe(false)
+      expect(isPostgresPoolError(value)).toBe(false)
+    }
+  })
+
+  it('narrows to a shape with code and status in both forms', () => {
+    const read = (value: unknown) =>
+      isAuthError(value) ? `${value.code}:${value.status}` : 'other'
+
+    expect(read(auth)).toBe('INVALID_JWT:401')
+    expect(read(roundTrip(serializeError(auth)))).toBe('INVALID_JWT:401')
+    expect(read(new Error('boom'))).toBe('other')
   })
 })

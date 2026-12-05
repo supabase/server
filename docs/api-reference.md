@@ -780,6 +780,34 @@ interface ErrorPayload {
 }
 ```
 
+### serializeError and the error guards
+
+```ts
+interface SerializedErrorPayload<
+  Name extends string = string,
+> extends ErrorPayload {
+  name: Name // 'AuthError' | 'EnvError' | 'PostgresPoolError'
+  status: number
+}
+
+function serializeError(error: SupabaseServerError): SerializedErrorPayload
+
+function isSupabaseServerError(
+  value: unknown,
+): value is SupabaseServerError | SerializedErrorPayload
+function isAuthError(
+  value: unknown,
+): value is AuthError | SerializedErrorPayload<'AuthError'>
+function isEnvError(
+  value: unknown,
+): value is EnvError | SerializedErrorPayload<'EnvError'>
+function isPostgresPoolError(
+  value: unknown,
+): value is PostgresPoolError | SerializedErrorPayload<'PostgresPoolError'>
+```
+
+`serializeError` returns the `toJSON()` payload plus the class `name` and the `status`, for errors that cross a serialization boundary. The guards accept an error instance or that plain data. See [After a serialization boundary](error-handling.md#after-a-serialization-boundary).
+
 ### SupabaseServerErrorOptions
 
 ```ts
