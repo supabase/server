@@ -124,6 +124,8 @@ export type {
   WithSupabaseConfig,
 } from './types.js'
 
+export type { JwksKeyResolver, JwksResolver } from './core/verify-user-jwt.js'
+
 export {
   AuthError,
   AuthGenericError,

@@ -5,6 +5,7 @@ import type { JSONWebKeySet } from 'jose'
 import { extractCredentials } from '../../core/extract-credentials.js'
 import { resolveJwks } from '../../core/resolve-env.js'
 import { verifyUserJwt } from '../../core/verify-user-jwt.js'
+import type { JwksKeyResolver } from '../../core/verify-user-jwt.js'
 import { errorResponse } from '../../error-response.js'
 import {
   Errors,
@@ -21,11 +22,13 @@ import type { JWTClaims, ShortCircuitConfig } from '../../types.js'
  */
 export interface WithClaimsConfig extends ShortCircuitConfig {
   /**
-   * JWKS source used to verify tokens: an inline key set or a remote JWKS
-   * URL. Defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL`
-   * (https endpoint) from the environment.
+   * JWKS source used to verify tokens: an inline key set, a remote JWKS
+   * URL, or a key resolver you own (for example `createRemoteJWKSet` from
+   * `jose` with your own fetch and cache). Defaults to `SUPABASE_JWKS`
+   * (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the
+   * environment.
    */
-  jwks?: JSONWebKeySet | URL
+  jwks?: JSONWebKeySet | URL | JwksKeyResolver
   /**
    * Accepted `aud` claim value(s). When set, a token without `aud` is rejected,
    * and a token whose `aud` is an array passes when any entry is accepted.
