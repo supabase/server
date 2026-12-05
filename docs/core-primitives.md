@@ -12,6 +12,12 @@ Use `withSupabase` or `createSupabaseContext` for standard use cases. Drop down 
 
 All primitives are available from `@supabase/server/core`.
 
+`@supabase/server/core` also exports `createContextClient` and `createAdminClient`, which import `@supabase/supabase-js`, so loading it in Node loads all of supabase-js. When a route only verifies the caller, import from `@supabase/server/core/verify` instead. It exports `resolveEnv`, `extractCredentials`, `verifyCredentials` and `verifyAuth`, the same functions, and loads only the verification code and `jose`.
+
+```ts
+import { verifyAuth } from '@supabase/server/core/verify'
+```
+
 ## The composition pipeline
 
 The primitives compose into a pipeline. Each step is independent — use only what you need:

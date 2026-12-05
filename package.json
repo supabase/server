@@ -39,6 +39,16 @@
         "default": "./dist/core/index.cjs"
       }
     },
+    "./core/verify": {
+      "import": {
+        "types": "./dist/core/verify/index.d.mts",
+        "default": "./dist/core/verify/index.mjs"
+      },
+      "require": {
+        "types": "./dist/core/verify/index.d.cts",
+        "default": "./dist/core/verify/index.cjs"
+      }
+    },
     "./peer/supabase-js": {
       "import": {
         "types": "./dist/peer/supabase-js/index.d.mts",
