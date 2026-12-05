@@ -1144,6 +1144,144 @@ export function withExtraDiagnostics(
 }
 
 /**
+ * A {@link SupabaseServerError} as plain data that keeps what `toJSON()` leaves
+ * out: the class `name` and the HTTP `status`. Produced by
+ * {@link serializeError}.
+ *
+ * @typeParam Name - The error class name.
+ * @category Errors
+ */
+export interface SerializedErrorPayload<
+  Name extends string = string,
+> extends ErrorPayload {
+  /** The error class name: `"AuthError"`, `"EnvError"` or `"PostgresPoolError"`. */
+  name: Name
+
+  /** HTTP status code appropriate for this error. */
+  status: number
+}
+
+/**
+ * Turns an error into plain data that survives a serialization boundary with
+ * its `name` and `status`.
+ *
+ * An error instance does not survive `JSON.stringify`, `structuredClone` into
+ * another realm, or React's serialization (a Next.js `"use cache"` function, a
+ * Server Function result, props to a Client Component): what arrives is the
+ * `toJSON()` payload, a plain object on which `instanceof` is `false` and
+ * `status` is `undefined`. Serialize the error yourself before it crosses, and
+ * check it on the other side with {@link isSupabaseServerError},
+ * {@link isAuthError}, {@link isEnvError} or {@link isPostgresPoolError},
+ * which accept both forms.
+ *
+ * @example Returning an error from a cached function
+ * ```ts
+ * import { isAuthError, serializeError } from '@supabase/server'
+ * import { verifyCredentials } from '@supabase/server/core'
+ *
+ * async function verify(token: string) {
+ *   'use cache'
+ *   const { data, error } = await verifyCredentials({ token, apikey: null }, { auth: 'user' })
+ *   return { data, error: error ? serializeError(error) : null }
+ * }
+ *
+ * const { error } = await verify(token)
+ * if (isAuthError(error)) {
+ *   return Response.json({ code: error.code }, { status: error.status })
+ * }
+ * ```
+ *
+ * @category Errors
+ */
+export function serializeError(
+  error: AuthError,
+): SerializedErrorPayload<'AuthError'>
+export function serializeError(
+  error: EnvError,
+): SerializedErrorPayload<'EnvError'>
+export function serializeError(
+  error: PostgresPoolError,
+): SerializedErrorPayload<'PostgresPoolError'>
+export function serializeError(
+  error: SupabaseServerError,
+): SerializedErrorPayload
+export function serializeError(
+  error: SupabaseServerError,
+): SerializedErrorPayload {
+  return { ...error.toJSON(), name: error.name, status: error.status }
+}
+
+/** `true` for the plain data {@link serializeError} produces, optionally of one class. @internal */
+function isSerialized(
+  value: unknown,
+  name?: string,
+): value is SerializedErrorPayload {
+  if (typeof value !== 'object' || value === null) return false
+  const payload = value as Partial<SerializedErrorPayload>
+  return (
+    payload.source === ErrorSource &&
+    typeof payload.code === 'string' &&
+    typeof payload.message === 'string' &&
+    typeof payload.name === 'string' &&
+    typeof payload.status === 'number' &&
+    (name === undefined || payload.name === name)
+  )
+}
+
+/**
+ * `true` for any error from this library, as an instance or as the plain data
+ * {@link serializeError} produces. Unlike `instanceof`, this also holds after
+ * the error crossed a serialization boundary, and across two copies of the
+ * package in one process.
+ *
+ * @category Errors
+ */
+export function isSupabaseServerError(
+  value: unknown,
+): value is SupabaseServerError | SerializedErrorPayload {
+  return value instanceof SupabaseServerError || isSerialized(value)
+}
+
+/**
+ * `true` for an {@link AuthError}, as an instance or as the plain data
+ * {@link serializeError} produces.
+ *
+ * @category Errors
+ */
+export function isAuthError(
+  value: unknown,
+): value is AuthError | SerializedErrorPayload<'AuthError'> {
+  return value instanceof AuthError || isSerialized(value, 'AuthError')
+}
+
+/**
+ * `true` for an {@link EnvError}, as an instance or as the plain data
+ * {@link serializeError} produces.
+ *
+ * @category Errors
+ */
+export function isEnvError(
+  value: unknown,
+): value is EnvError | SerializedErrorPayload<'EnvError'> {
+  return value instanceof EnvError || isSerialized(value, 'EnvError')
+}
+
+/**
+ * `true` for a {@link PostgresPoolError}, as an instance or as the plain data
+ * {@link serializeError} produces.
+ *
+ * @category Errors
+ */
+export function isPostgresPoolError(
+  value: unknown,
+): value is PostgresPoolError | SerializedErrorPayload<'PostgresPoolError'> {
+  return (
+    value instanceof PostgresPoolError ||
+    isSerialized(value, 'PostgresPoolError')
+  )
+}
+
+/**
  * Factory map for all error types. Keyed by error code constant, each entry
  * returns a pre-configured {@link EnvError}, {@link AuthError}, or
  * {@link PostgresPoolError} complete with `hint`, `docs`, and `details`.
