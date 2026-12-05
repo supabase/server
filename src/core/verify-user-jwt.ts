@@ -1,14 +1,16 @@
+// Deep imports load only the jose modules verification needs. The package root
+// loads all of jose (JWE, signing, key generation and more), which roughly
+// doubles the cold import time in Node.
+import type { JSONWebKeySet, JWTPayload } from 'jose'
+import { decodeProtectedHeader } from 'jose/decode/protected_header'
+import { createLocalJWKSet } from 'jose/jwks/local'
+import { createRemoteJWKSet } from 'jose/jwks/remote'
 import {
-  createLocalJWKSet,
-  createRemoteJWKSet,
-  decodeProtectedHeader,
-  importJWK,
-  JSONWebKeySet,
   jwtVerify,
-  type JWTPayload,
   type JWTVerifyGetKey,
   type JWTVerifyOptions,
-} from 'jose'
+} from 'jose/jwt/verify'
+import { importJWK } from 'jose/key/import'
 
 import type { JWTClaims, UserClaims } from '../types.js'
 
