@@ -172,6 +172,37 @@ export default {
 }
 ```
 
+### Your own key resolver
+
+`env.jwks` (and the `jwks` option of `withClaims` and `withRequiredClaims`) also takes a key resolver you own: any function `jose` accepts as the key of `jwtVerify`, usually the result of `createRemoteJWKSet`. It is used as is, so the fetch, timeout, cooldown and cache are the ones you created it with:
+
+```ts
+import { createRemoteJWKSet, customFetch, jwksCache } from 'jose'
+import { withSupabase } from '@supabase/server'
+
+// optional: a cache object you keep, to share keys across instances
+const sharedCache = {}
+
+// Create the resolver once, at module scope. One created per request fetches
+// the key set per request.
+const jwks = createRemoteJWKSet(
+  new URL('https://<ref>.supabase.co/auth/v1/.well-known/jwks.json'),
+  {
+    // your own fetch: a timeout, a proxy, a framework cache hint
+    [customFetch]: (url, init) => fetch(url, init),
+    [jwksCache]: sharedCache,
+  },
+)
+
+export default {
+  fetch: withSupabase({ auth: 'user', env: { jwks } }, handler),
+}
+```
+
+Use it when the built-in resolver does not fit: it fetches with the global `fetch`, and it shares one in-flight fetch between every verification in the process. Where the global `fetch` is patched per request (Next.js makes an uncached `fetch` inside a prerender hang until the prerender ends), a verification that joins that fetch waits and fails with it.
+
+A resolver that throws something other than a `jose` error is reported as `JWKS_FETCH_FAILED` (500). `HS256` tokens are verified through the resolver's `jwks()` accessor when it has one, as `jose`'s key sets do; a plain function has to return the shared secret itself.
+
 ## Using resolveEnv directly
 
 For manual environment resolution — useful in tests, custom setups, or debugging:
@@ -198,8 +229,9 @@ interface SupabaseEnv {
   url: string
   publishableKeys: Record<string, string>
   secretKeys: Record<string, string>
-  // `URL` when SUPABASE_JWKS is a remote endpoint, `JsonWebKeySet` for inline keys
-  jwks: JsonWebKeySet | URL | null
+  // `URL` when SUPABASE_JWKS is a remote endpoint, `JsonWebKeySet` for inline keys,
+  // a `JwksKeyResolver` only when you pass one as an override
+  jwks: JsonWebKeySet | URL | JwksKeyResolver | null
 }
 ```
 

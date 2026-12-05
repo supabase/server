@@ -4,6 +4,8 @@ import type {
 } from '@supabase/supabase-js'
 import type { JSONWebKeySet } from 'jose'
 
+import type { JwksKeyResolver } from './core/verify-user-jwt.js'
+
 /** @category Types */
 export type { JSONWebKeySet }
 
@@ -154,8 +156,15 @@ export interface SupabaseEnv {
    * `null` when no JWKS is configured (JWT verification will be unavailable).
    * Each env var is authoritative when set: a malformed value resolves to
    * `null` rather than falling through to the other variable.
+   *
+   * As an override it also takes a key resolver you own: any function `jose`
+   * accepts as the key of `jwtVerify`, usually `createRemoteJWKSet(url, options)`.
+   * The resolver is used as is, so its `fetch`, timeouts, cooldown and cache are
+   * the ones you created it with, and nothing about it is shared with the
+   * built-in resolver. Create it once and reuse it; a new one per request
+   * fetches the key set per request.
    */
-  jwks: JSONWebKeySet | URL | null
+  jwks: JSONWebKeySet | URL | JwksKeyResolver | null
 }
 
 /**

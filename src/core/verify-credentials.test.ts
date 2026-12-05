@@ -1,4 +1,13 @@
-import { exportJWK, generateKeyPair, generateSecret, SignJWT } from 'jose'
+import {
+  createLocalJWKSet,
+  createRemoteJWKSet,
+  customFetch,
+  exportJWK,
+  generateKeyPair,
+  generateSecret,
+  jwksCache,
+  SignJWT,
+} from 'jose'
 import {
   afterEach,
   beforeAll,
@@ -1116,6 +1125,185 @@ describe('verifyCredentials', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+  })
+
+  describe('user mode with a caller-owned key resolver', () => {
+    let jwks: JSONWebKeySet
+    let asymmetricToken: string
+    let symmetricToken: string
+    let secret: CryptoKey | Uint8Array<ArrayBufferLike>
+    let globalFetch: ReturnType<typeof vi.fn>
+
+    const jwksResponse = () =>
+      new Response(JSON.stringify(jwks), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+
+    beforeAll(async () => {
+      const { privateKey, publicKey } = await generateKeyPair('ES256')
+      const publicJwk = await exportJWK(publicKey)
+      publicJwk.alg = 'ES256'
+      publicJwk.use = 'sig'
+      publicJwk.kid = 'own-key-1'
+
+      secret = await generateSecret('HS256', { extractable: true })
+      const symmetricJwk = await exportJWK(secret)
+      symmetricJwk.alg = 'HS256'
+      symmetricJwk.kid = 'own-key-2'
+
+      jwks = { keys: [publicJwk, symmetricJwk] }
+
+      const sign = (
+        key: CryptoKey | Uint8Array<ArrayBufferLike>,
+        alg: string,
+        kid: string,
+      ) =>
+        new SignJWT({ sub: 'user-own', role: 'authenticated' })
+          .setProtectedHeader({ alg, kid })
+          .setIssuedAt()
+          .setExpirationTime('1h')
+          .sign(key)
+
+      asymmetricToken = await sign(privateKey, 'ES256', 'own-key-1')
+      symmetricToken = await sign(secret, 'HS256', 'own-key-2')
+    })
+
+    beforeEach(() => {
+      globalFetch = vi.fn(async () => {
+        throw new Error('the global fetch must not be used')
+      })
+      vi.stubGlobal('fetch', globalFetch)
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const verify = (token: string, resolver: SupabaseEnv['jwks']) =>
+      verifyCredentials(
+        { token, apikey: null },
+        { auth: 'user', env: makeEnv({ jwks: resolver }) },
+      )
+
+    it('verifies with a remote key set that uses its own fetch', async () => {
+      const ownFetch = vi.fn(async () => jwksResponse())
+      const resolver = createRemoteJWKSet(
+        new URL('https://own-fetch.example/jwks.json'),
+        { [customFetch]: ownFetch },
+      )
+
+      for (const token of [asymmetricToken, symmetricToken]) {
+        const result = await verify(token, resolver)
+        expect(result.error).toBeNull()
+        expect(result.data!.userClaims!.id).toBe('user-own')
+      }
+
+      // One fetch through the caller's function, reused for the second token.
+      expect(ownFetch).toHaveBeenCalledTimes(1)
+      expect(globalFetch).not.toHaveBeenCalled()
+    })
+
+    it('verifies an HS256 token on a cold remote key set', async () => {
+      const ownFetch = vi.fn(async () => jwksResponse())
+      const resolver = createRemoteJWKSet(
+        new URL('https://own-cold-hs256.example/jwks.json'),
+        { [customFetch]: ownFetch },
+      )
+
+      const result = await verify(symmetricToken, resolver)
+
+      expect(result.error).toBeNull()
+      expect(ownFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('verifies from a caller-supplied cache without fetching', async () => {
+      const ownFetch = vi.fn(async () => jwksResponse())
+      const resolver = createRemoteJWKSet(
+        new URL('https://own-cache.example/jwks.json'),
+        {
+          [customFetch]: ownFetch,
+          [jwksCache]: { jwks, uat: Date.now() },
+        },
+      )
+
+      const result = await verify(asymmetricToken, resolver)
+
+      expect(result.error).toBeNull()
+      expect(ownFetch).not.toHaveBeenCalled()
+    })
+
+    it('keeps resolvers apart: one failing does not fail the other', async () => {
+      let release: (() => void) | undefined
+      const hanging = createRemoteJWKSet(
+        new URL('https://own-hanging.example/jwks.json'),
+        {
+          [customFetch]: () =>
+            new Promise<Response>((_resolve, reject) => {
+              release = () => reject(new Error('fetch rejected'))
+            }),
+        },
+      )
+      const working = createRemoteJWKSet(
+        new URL('https://own-hanging.example/jwks.json'),
+        { [customFetch]: async () => jwksResponse() },
+      )
+
+      const pending = verify(asymmetricToken, hanging)
+      const result = await verify(asymmetricToken, working)
+      expect(result.error).toBeNull()
+
+      release!()
+      const failed = await pending
+      expect(failed.error!.code).toBe(JwksFetchFailedError)
+      expect(failed.error!.status).toBe(500)
+      expect(failed.error!.message).toContain('fetch rejected')
+    })
+
+    it('accepts a local key set function', async () => {
+      const result = await verify(asymmetricToken, createLocalJWKSet(jwks))
+      expect(result.error).toBeNull()
+      expect(result.data!.userClaims!.id).toBe('user-own')
+    })
+
+    it('accepts a plain key function without the key set accessors', async () => {
+      const localSet = createLocalJWKSet(jwks)
+      const calls: string[] = []
+      // A JWKS key set does not resolve symmetric keys, so a plain function
+      // returns the shared secret itself.
+      const resolver: SupabaseEnv['jwks'] = (header, input) => {
+        calls.push(String(header.kid))
+        return header.alg === 'HS256' ? secret : localSet(header, input)
+      }
+
+      for (const token of [asymmetricToken, symmetricToken]) {
+        const result = await verify(token, resolver)
+        expect(result.error).toBeNull()
+      }
+      expect(calls).toEqual(['own-key-1', 'own-key-2'])
+    })
+
+    it('reports an unknown kid as a token failure, not a server failure', async () => {
+      const other = await generateKeyPair('ES256')
+      const token = await new SignJWT({ sub: 'user-own' })
+        .setProtectedHeader({ alg: 'ES256', kid: 'unknown-kid' })
+        .setExpirationTime('1h')
+        .sign(other.privateKey)
+
+      const result = await verify(token, createLocalJWKSet(jwks))
+
+      expect(result.error!.code).toBe(InvalidJwtError)
+      expect(result.error!.status).toBe(401)
+    })
+
+    it('reports a resolver that throws as a JWKS failure', async () => {
+      const result = await verify(asymmetricToken, () => {
+        throw new Error('key store unavailable')
+      })
+
+      expect(result.error!.code).toBe(JwksFetchFailedError)
+      expect(result.error!.status).toBe(500)
     })
   })
 

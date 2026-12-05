@@ -41,6 +41,16 @@ export type JwksResolver = JWTVerifyGetKey & {
   fresh?: boolean
 }
 
+/**
+ * A caller-owned key resolver: any function `jose` accepts as the key argument
+ * of `jwtVerify`, such as the result of `createRemoteJWKSet` or
+ * `createLocalJWKSet`. The accessors of {@link JwksResolver} are optional on
+ * it; `jose`'s own key sets have them.
+ *
+ * @category Primitives
+ */
+export type JwksKeyResolver = JWTVerifyGetKey & Partial<JwksResolver>
+
 let remoteJwksResolver: { url: string; resolver: JwksResolver } | undefined =
   undefined
 
@@ -50,11 +60,17 @@ let remoteJwksResolver: { url: string; resolver: JwksResolver } | undefined =
  * For a {@link URL}, the underlying `createRemoteJWKSet` resolver is cached
  * across requests so `jose`'s built-in cooldown / max-age caching is
  * preserved. Local JWKS objects are wrapped on every call — they're trivially
- * cheap and the object identity may change across requests.
+ * cheap and the object identity may change across requests. A function is a
+ * caller-owned resolver and is used as is: the caller decides how its keys are
+ * fetched and cached.
  *
  * @internal
  */
-function getJwksResolver(jwks: JSONWebKeySet | URL): JwksResolver {
+function getJwksResolver(
+  jwks: JSONWebKeySet | URL | JwksKeyResolver,
+): JwksKeyResolver {
+  if (typeof jwks === 'function') return jwks
+
   if (jwks instanceof URL) {
     const url = jwks.toString()
     if (remoteJwksResolver?.url !== url) {
@@ -288,14 +304,15 @@ export interface VerifyUserJwtOptions {
  * `aud` / `iss`) rather than a blanket "invalid credentials".
  *
  * @param token - The bearer token to verify.
- * @param jwks - JWKS source: an inline key set or a remote JWKS URL.
+ * @param jwks - JWKS source: an inline key set, a remote JWKS URL, or a
+ *   caller-owned key resolver.
  * @returns `{ ok: true, ...claims }` on success, `{ ok: false, failure }` otherwise.
  *
  * @internal
  */
 export async function verifyUserJwt(
   token: string,
-  jwks: JSONWebKeySet | URL,
+  jwks: JSONWebKeySet | URL | JwksKeyResolver,
   options?: VerifyUserJwtOptions,
 ): Promise<VerifyUserJwtResult> {
   let alg: string | undefined
@@ -378,8 +395,10 @@ export async function verifyUserJwt(
       issuer: options?.issuer,
     }
 
-    // Symmetric algorithm requires importing the shared secret
-    if (alg === 'HS256') {
+    // Symmetric algorithm requires importing the shared secret. A caller-owned
+    // resolver without a `jwks()` accessor resolves the key itself instead.
+    const readJwks = jwkResolver.jwks
+    if (alg === 'HS256' && readJwks) {
       // A remote resolver refreshes its key set only from inside `jwtVerify`,
       // which the symmetric lookup never calls. This branch applies jose's own
       // policy by hand: load the key set when it is absent or past its max
@@ -388,11 +407,9 @@ export async function verifyUserJwt(
       // a rotated key is picked up without a restart and a hostile `kid`
       // cannot force a fetch per request.
       const findKey = () =>
-        jwkResolver
-          .jwks()
-          ?.keys.find((key) => key.alg === alg && key.kid === kid)
+        readJwks()?.keys.find((key) => key.alg === alg && key.kid === kid)
 
-      if (jwkResolver.jwks() === undefined || jwkResolver.fresh === false) {
+      if (readJwks() === undefined || jwkResolver.fresh === false) {
         await jwkResolver.reload?.()
       }
       let jwk = findKey()
@@ -443,10 +460,12 @@ export async function verifyUserJwt(
     const code = joseErrorCode(e)
     // A JWKS that could not be fetched or parsed is a server / upstream fault.
     // A non-`jose` throw here is almost always the fetch itself failing, since
-    // the token header already decoded cleanly.
+    // the token header already decoded cleanly. The same holds for a
+    // caller-owned resolver that throws.
     const jwksSourceFailed =
       (code && JwksSourceErrorCodes.has(code)) ||
-      (code === undefined && jwks instanceof URL)
+      (code === undefined &&
+        (jwks instanceof URL || typeof jwks === 'function'))
     if (jwksSourceFailed) {
       return {
         ok: false,

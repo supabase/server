@@ -227,14 +227,14 @@ Responses use the standard [error payload](error-handling.md#what-a-failure-look
 
 ```ts
 interface WithClaimsConfig {
-  jwks?: JSONWebKeySet | URL
+  jwks?: JSONWebKeySet | URL | JwksKeyResolver
   audience?: string | string[]
   issuer?: string | string[]
   errors?: ErrorResponseConfig
 }
 ```
 
-`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. `audience` and `issuer` pin the token's `aud` and `iss` claims; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
+`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. It also takes a [key resolver you own](environment-variables.md#your-own-key-resolver). `audience` and `issuer` pin the token's `aud` and `iss` claims; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
 
 ---
 
@@ -289,14 +289,14 @@ const entry = (h: (req: Request, ctx: object) => Promise<Response>) =>
 
 ```ts
 interface WithRequiredClaimsConfig {
-  jwks?: JSONWebKeySet | URL
+  jwks?: JSONWebKeySet | URL | JwksKeyResolver
   audience?: string | string[]
   issuer?: string | string[]
   errors?: ErrorResponseConfig
 }
 ```
 
-`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. `audience` and `issuer` pin the token's `aud` and `iss` claims; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
+`jwks` defaults to `SUPABASE_JWKS` (inline JSON) or `SUPABASE_JWKS_URL` (https endpoint) from the environment. It also takes a [key resolver you own](environment-variables.md#your-own-key-resolver). `audience` and `issuer` pin the token's `aud` and `iss` claims; see [`WithSupabaseConfig`](#withsupabaseconfig) for the rules. `errors` trims the short-circuit response body; see [`ErrorResponseConfig`](#errorresponseconfig).
 
 ---
 
@@ -593,8 +593,11 @@ interface SupabaseEnv {
   url: string
   publishableKeys: Record<string, string>
   secretKeys: Record<string, string>
-  jwks: JsonWebKeySet | null
+  jwks: JsonWebKeySet | URL | JwksKeyResolver | null
 }
+
+// Any function `jose` accepts as the key of `jwtVerify`, e.g. `createRemoteJWKSet(...)`.
+type JwksKeyResolver = JWTVerifyGetKey & Partial<JwksResolver>
 ```
 
 ### Credentials
