@@ -4,6 +4,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./core": "./src/core/index.ts",
+    "./core/verify": "./src/core/verify/index.ts",
     "./peer/supabase-js": "./src/peer/supabase-js/index.ts",
     "./adapters/hono": "./src/adapters/hono/index.ts",
     "./adapters/h3": "./src/adapters/h3/index.ts",

@@ -364,7 +364,7 @@ See [docs/adapters/nestjs.md](docs/adapters/nestjs.md) for per-route auth, excep
 
 For when you need more control than `withSupabase` provides — multiple routes with different auth, custom response headers, or building your own wrapper.
 
-All primitives are available from `@supabase/server/core`.
+All primitives are available from `@supabase/server/core`. A route that only verifies the caller can import `verifyAuth`, `verifyCredentials`, `extractCredentials` and `resolveEnv` from `@supabase/server/core/verify` instead, which does not load `@supabase/supabase-js`.
 
 ```ts
 import {
@@ -544,6 +544,7 @@ No. `@supabase/ssr` handles cookie-based session management for frameworks like 
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `@supabase/server`                            | `withSupabase`, `createSupabaseContext`                                                                                               |
 | `@supabase/server/core`                       | `verifyAuth`, `verifyCredentials`, `extractCredentials`, `createContextClient`, `createAdminClient`, `resolveEnv`                     |
+| `@supabase/server/core/verify`                | `verifyAuth`, `verifyCredentials`, `extractCredentials`, `resolveEnv` without supabase-js (verification only)                         |
 | `@supabase/server/adapters/hono`              | `withSupabase` (Hono middleware)                                                                                                      |
 | `@supabase/server/adapters/h3`                | `withSupabase` (H3 / Nuxt middleware)                                                                                                 |
 | `@supabase/server/adapters/elysia`            | `withSupabase` (Elysia plugin)                                                                                                        |

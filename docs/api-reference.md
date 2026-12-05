@@ -69,6 +69,8 @@ Defaults to `auth: 'user'` when `options` is omitted.
 
 ## @supabase/server/core
 
+`verifyAuth`, `verifyCredentials`, `extractCredentials` and `resolveEnv` are also exported from `@supabase/server/core/verify`, which does not load `@supabase/supabase-js`.
+
 ### verifyAuth
 
 ```ts
