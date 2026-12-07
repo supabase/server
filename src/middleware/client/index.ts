@@ -7,6 +7,7 @@ import {
   withMiddlewareTags,
 } from '../../core/client-info.js'
 import { createContextClient } from '../../core/create-context-client.js'
+import { lazyClient } from '../../core/lazy-client.js'
 import { extractCredentials } from '../../core/extract-credentials.js'
 import { readUpstreamAuth } from '../../core/read-upstream-auth.js'
 import { CreateSupabaseClientError, EnvError, Errors } from '../../errors.js'
@@ -50,24 +51,29 @@ const base = defineMiddleware<
     const keyName =
       upstream.authMode === 'publishable' ? upstream.authKeyName : undefined
 
-    let supabase: SupabaseClient
-    try {
-      supabase = createContextClient({
-        auth: { token, keyName },
-        env: config?.env,
-        supabaseOptions: withMiddlewareTags(
-          config?.supabaseOptions,
-          detectMiddlewareTags(ctx),
-        ),
-      })
-    } catch (e) {
-      throw markConstructionFailure(
-        e instanceof EnvError
-          ? e
-          : Errors[CreateSupabaseClientError]({ cause: e }),
-        'supabase',
-      )
-    }
+    // Capture upstream tags before downstream middleware changes ctx.
+    const tags = detectMiddlewareTags(ctx)
+
+    // Constructed on the first interaction and memoized for the request, like
+    // ctx.supabaseAdmin. A handler that never touches ctx.supabase pays
+    // nothing for it. A construction failure keeps its `supabase` mark, so
+    // under `withSupabase` it still becomes the JSON 500 response.
+    const supabase = lazyClient<SupabaseClient>(() => {
+      try {
+        return createContextClient({
+          auth: { token, keyName },
+          env: config?.env,
+          supabaseOptions: withMiddlewareTags(config?.supabaseOptions, tags),
+        })
+      } catch (e) {
+        throw markConstructionFailure(
+          e instanceof EnvError
+            ? e
+            : Errors[CreateSupabaseClientError]({ cause: e }),
+          'supabase',
+        )
+      }
+    })
     return { supabase }
   },
 })
@@ -81,9 +87,14 @@ const base = defineMiddleware<
  * PostgREST verifies it on every query. Compose {@link middleware/claims!withClaims}
  * upstream when the pipeline itself needs verified claims.
  *
+ * The client is constructed on the first interaction with `ctx.supabase` and
+ * memoized for the request. A handler that never uses it does not pay for it
+ * and requires no publishable key.
+ *
  * @throws {@link index.EnvError} When `SUPABASE_URL` or the publishable key is
- * missing — composing wrappers (like `withSupabase`) map this to a 500
- * response; standalone pipelines see it as a thrown error.
+ * missing. It is thrown at the first interaction with `ctx.supabase`. Composing
+ * wrappers (like `withSupabase`) map an error that escapes the handler to a
+ * 500 response; standalone pipelines see it as a thrown error.
  *
  * @example Standalone pipeline
  * ```ts

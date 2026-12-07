@@ -17,7 +17,10 @@ describe('withSupabaseClient construction failures', () => {
           },
         }),
       ],
-      async () => new Response('unreachable'),
+      async (_req, ctx) => {
+        ctx.supabase.from('t')
+        return new Response('unreachable')
+      },
     )
 
     await expect(handler(new Request('http://localhost'))).rejects.toSatisfy(

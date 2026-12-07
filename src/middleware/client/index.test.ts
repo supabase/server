@@ -1,7 +1,7 @@
 import { pipeline } from '@supabase/middleware'
 import { describe, expect, it } from 'vitest'
 
-import type { SupabaseClient } from '@supabase/supabase-js'
+import { SupabaseClient } from '@supabase/supabase-js'
 
 import {
   CreateSupabaseClientError,
@@ -45,7 +45,10 @@ describe('withSupabaseClient', () => {
           },
         }),
       ],
-      async () => Response.json({ ok: true }),
+      async (_req, ctx) => {
+        ctx.supabase.from('t')
+        return Response.json({ ok: true })
+      },
     )
 
     // authKeyName 'web' is not in the key set — the throw proves the named
@@ -59,10 +62,57 @@ describe('withSupabaseClient', () => {
     ).rejects.toMatchObject({ code: MissingPublishableKeyError })
   })
 
-  it('throws EnvError when SUPABASE_URL is missing', async () => {
+  it('succeeds without a publishable key when the handler never accesses supabase', async () => {
+    const handler = pipeline(
+      [withSupabaseClient({ env: { ...baseEnv, publishableKeys: {} } })],
+      async () => Response.json({ ok: true }),
+    )
+
+    const res = await handler(new Request('http://localhost'))
+    expect(res.status).toBe(200)
+  })
+
+  it('constructs the client once per request across accesses', async () => {
+    let first: unknown
+    let second: unknown
+    const handler = pipeline(
+      [withSupabaseClient({ env: baseEnv })],
+      async (_req, ctx) => {
+        // `auth` is a constructor-assigned data property, so identity across
+        // accesses proves a single underlying client.
+        first = ctx.supabase.auth
+        second = ctx.supabase.auth
+        return Response.json({ ok: true })
+      },
+    )
+
+    const res = await handler(new Request('http://localhost'))
+    expect(res.status).toBe(200)
+    expect(first).toBeDefined()
+    expect(first).toBe(second)
+  })
+
+  it('exposes a working SupabaseClient through the proxy', async () => {
+    const handler = pipeline(
+      [withSupabaseClient({ env: baseEnv })],
+      async (_req, ctx) =>
+        Response.json({
+          isClient: ctx.supabase instanceof SupabaseClient,
+          hasSelect: typeof ctx.supabase.from('t').select === 'function',
+        }),
+    )
+
+    const body = await (await handler(new Request('http://localhost'))).json()
+    expect(body).toEqual({ isClient: true, hasSelect: true })
+  })
+
+  it('throws EnvError at the first supabase access when SUPABASE_URL is missing', async () => {
     const handler = pipeline(
       [withSupabaseClient({ env: { ...baseEnv, url: '' } })],
-      async () => Response.json({ ok: true }),
+      async (_req, ctx) => {
+        ctx.supabase.from('t')
+        return Response.json({ ok: true })
+      },
     )
 
     await expect(
@@ -79,7 +129,10 @@ describe('withSupabaseClient', () => {
     // the hint on this error tells the reader to log `cause`, so it must be set.
     const handler = pipeline(
       [withSupabaseClient({ env: { ...baseEnv, url: 'not-a-url' } })],
-      async () => Response.json({ ok: true }),
+      async (_req, ctx) => {
+        // The client is lazy — touching it is what triggers construction.
+        return Response.json({ ok: ctx.supabase.auth !== undefined })
+      },
     )
 
     await expect(

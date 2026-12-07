@@ -240,5 +240,5 @@ To use this library, migrate your project to the new API key format and to JWT s
 1. `extractCredentials(request)` reads `Authorization: Bearer <token>` and `apikey` from headers
 2. Each mode in `auth` is tried in order against the extracted credentials
 3. First match wins — returns an `AuthResult` with `authMode`, `token`, `userClaims`, `jwtClaims`, and `keyName`. A JWT that is present but fails verification terminates the chain with `InvalidJwtError` (`INVALID_JWT`). An `apikey` that matches none of a mode's keys falls through to the next mode, as does any absent credential.
-4. The auth result is used to create scoped clients (`supabase` with the user's token, `supabaseAdmin` with the secret key — constructed on its first property access)
+4. The auth result is used to create scoped clients (`supabase` with the user's token, `supabaseAdmin` with the secret key, each constructed on its first property access)
 5. Everything is bundled into a `SupabaseContext` and passed to your handler

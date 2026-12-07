@@ -340,8 +340,12 @@ describe('telemetry preparation errors', () => {
   it('maps user client preparation failures to a construction error response', async () => {
     const handler = withOAuthProtectedResource(
       oauthCfg,
-      withSupabase({ auth: 'none', env, supabaseOptions }, async () =>
-        Response.json({ ok: true }),
+      withSupabase(
+        { auth: 'none', env, supabaseOptions },
+        async (_req, ctx) => {
+          ctx.supabase.from('t')
+          return Response.json({ ok: true })
+        },
       ),
     )
     const response = await handler(new Request('http://localhost/mcp'))
