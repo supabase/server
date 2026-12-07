@@ -167,7 +167,10 @@ describe('withSupabase', () => {
       // must survive rather than collapsing to a generic client error.
       const handler = withSupabase(
         { auth: 'none', env: { ...baseEnv, publishableKeys: {} } },
-        async () => Response.json({ ok: true }),
+        async (_req, ctx) => {
+          ctx.supabase.from('t')
+          return Response.json({ ok: true })
+        },
       )
       const res = await handler(new Request('http://localhost'))
       expect(res.status).toBe(500)
@@ -396,7 +399,11 @@ describe('withSupabase', () => {
           auth: 'none',
           env: { ...baseEnv, publishableKeys: {} },
         },
-        async () => Response.json({ ok: true }),
+        async (_req, ctx) => {
+          // ctx.supabase is lazy — touching it is what triggers construction.
+          ctx.supabase.from('t')
+          return Response.json({ ok: true })
+        },
       )
 
       const res = await handler(new Request('http://localhost'))
@@ -413,6 +420,24 @@ describe('withSupabase', () => {
       await expect(handler(new Request('http://localhost'))).rejects.toThrow(
         'handler-level env failure',
       )
+    })
+
+    it('serves requests without a publishable key when the handler never accesses supabase', async () => {
+      let ran = false
+      const handler = withSupabase(
+        {
+          auth: 'none',
+          env: { ...baseEnv, publishableKeys: {} },
+        },
+        async () => {
+          ran = true
+          return Response.json({ ok: true })
+        },
+      )
+
+      const res = await handler(new Request('http://localhost'))
+      expect(res.status).toBe(200)
+      expect(ran).toBe(true)
     })
 
     it('serves requests without a secret key when the handler never accesses supabaseAdmin', async () => {
