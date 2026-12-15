@@ -37,8 +37,7 @@ parameters:
 
           `"none"` matches unconditionally, so it belongs last in a list or on its
           own — see `AuthConfig`.
-
-          Default: `"user"`
+        default: user
       - name: allow
         location: argument
         type: AuthModeWithKey | AuthModeWithKey[]
@@ -85,8 +84,7 @@ parameters:
 
           The boolean (`true`/`false`) and bare `Record<string, string>` forms are
           deprecated but still accepted for backward compatibility.
-
-          Default: `'default'`
+        default: default
       - name: supabaseOptions
         location: argument
         type: SupabaseClientOptions<string>
@@ -118,8 +116,7 @@ parameters:
               `x-supabase-server-error` header and the HTTP status are unaffected, and
               `message` keeps its `[@supabase/server]` prefix — so the error stays
               traceable without the `source` field.
-
-              Default: `true`
+            default: true
 returns:
   type: "Promise<{ data: SupabaseContext<Database>; error: null } | { data: null; error: AuthError }>"
   description: "`{ data: SupabaseContext, error: null }` on success, `{ data: null, error: AuthError }` on failure."

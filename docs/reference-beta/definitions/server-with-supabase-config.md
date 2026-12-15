@@ -24,8 +24,7 @@ properties:
 
       `"none"` matches unconditionally, so it belongs last in a list or on its
       own — see `AuthConfig`.
-
-      Default: `"user"`
+    default: user
   - name: allow
     location: property
     type: AuthModeWithKey | AuthModeWithKey[]
@@ -72,8 +71,7 @@ properties:
 
       The boolean (`true`/`false`) and bare `Record<string, string>` forms are
       deprecated but still accepted for backward compatibility.
-
-      Default: `'default'`
+    default: default
   - name: supabaseOptions
     location: property
     type: SupabaseClientOptions<string>
@@ -105,8 +103,7 @@ properties:
           `x-supabase-server-error` header and the HTTP status are unaffected, and
           `message` keeps its `[@supabase/server]` prefix — so the error stays
           traceable without the `source` field.
-
-          Default: `true`
+        default: true
 examples:
   - id: basic-usage
     title: Basic usage

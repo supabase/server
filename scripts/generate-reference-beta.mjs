@@ -108,14 +108,30 @@ const describe = (comment) =>
   [
     text(comment?.summary),
     ...(comment?.blockTags ?? [])
-      .filter((b) => b.tag === '@deprecated' || b.tag === '@defaultValue')
-      .map(
-        (b) =>
-          `${b.tag === '@deprecated' ? 'Deprecated.' : 'Default:'} ${text(b.content)}`,
-      ),
+      .filter((b) => b.tag === '@deprecated')
+      .map((b) => `Deprecated. ${text(b.content)}`),
   ]
     .filter(Boolean)
     .join('\n\n')
+
+// typedoc wraps a default in backticks or a fence, and the schema wants the bare value
+const defaultOf = (comment) => {
+  const tag = comment?.blockTags?.find((b) =>
+    ['@default', '@defaultValue'].includes(b.tag),
+  )
+  if (!tag) return undefined
+  const code = text(tag.content).replace(
+    /^```\w*\n([\s\S]*)\n```$|^`(.*)`$/,
+    '$1$2',
+  )
+  try {
+    const value = JSON.parse(code)
+    if (typeof value !== 'object') return value
+  } catch {
+    // not JSON, e.g. a single-quoted string or an object literal
+  }
+  return code.replace(/^'(.*)'$/, '$1')
+}
 
 // Nested fields of a type: inlines interfaces and object type aliases.
 const members = (t, seen, location) => {
@@ -139,6 +155,7 @@ const fields = (list = [], seen, location) =>
 // of types and classes; nested children inherit it.
 const field = (p, seen, location = 'argument') => {
   const children = members(p.type, seen, location)
+  const fallback = defaultOf(p.comment)
   return {
     name: p.name,
     location,
@@ -148,6 +165,7 @@ const field = (p, seen, location = 'argument') => {
       !p.flags.isOptional &&
       (location === 'property' || p.defaultValue === undefined),
     description: describe(p.comment),
+    ...(fallback !== undefined && { default: fallback }),
     ...(children.length && { children }),
   }
 }

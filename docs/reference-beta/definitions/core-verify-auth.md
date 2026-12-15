@@ -30,10 +30,8 @@ parameters:
         location: argument
         type: AuthModeWithKey | AuthModeWithKey[]
         required: false
-        description: |-
-          Auth mode(s) to try. Modes are attempted in order — the first match wins.
-
-          Default: `"user"`
+        description: Auth mode(s) to try. Modes are attempted in order — the first match wins.
+        default: user
       - name: allow
         location: argument
         type: AuthModeWithKey | AuthModeWithKey[]

@@ -36,7 +36,6 @@ properties:
           `x-supabase-server-error` header and the HTTP status are unaffected, and
           `message` keeps its `[@supabase/server]` prefix — so the error stays
           traceable without the `source` field.
-
-          Default: `true`
+        default: true
 examples: []
 ---

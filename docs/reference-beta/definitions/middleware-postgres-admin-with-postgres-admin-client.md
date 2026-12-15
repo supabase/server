@@ -73,10 +73,7 @@ parameters:
               Connections this process opens at most on this connection string. A
               positive integer. The pooler team recommends one to four for serverless
               deployments.
-
-              Default: ```ts
-              4
-              ```
+            default: 4
           - name: checkoutTimeoutMs
             location: argument
             type: number
@@ -87,10 +84,7 @@ parameters:
               A positive number. Keep it well under the pooler's own 60 second checkout
               timeout so the failure surfaces here, with a message that says what
               happened.
-
-              Default: ```ts
-              10000
-              ```
+            default: 10000
       - name: errors
         location: argument
         type: ErrorResponseConfig
@@ -113,8 +107,7 @@ parameters:
               `x-supabase-server-error` header and the HTTP status are unaffected, and
               `message` keeps its `[@supabase/server]` prefix — so the error stays
               traceable without the `source` field.
-
-              Default: `true`
+            default: true
 returns:
   type: "Entry<{ postgresAdmin: PostgresApi }>"
   description: ""
