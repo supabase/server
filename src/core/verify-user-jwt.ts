@@ -44,13 +44,19 @@ export type JwksResolver = JWTVerifyGetKey & {
 let remoteJwksResolver: { url: string; resolver: JwksResolver } | undefined =
   undefined
 
+let localJwkSetCache:
+  | { content: string; jwkSet: ReturnType<typeof createLocalJWKSet> }
+  | undefined = undefined
+
 /**
  * Returns a key resolver for the given JWKS source.
  *
  * For a {@link URL}, the underlying `createRemoteJWKSet` resolver is cached
  * across requests so `jose`'s built-in cooldown / max-age caching is
- * preserved. Local JWKS objects are wrapped on every call — they're trivially
- * cheap and the object identity may change across requests.
+ * preserved. The last local key set is cached too, so `jose` imports each key
+ * once while the set is unchanged. It is matched by content: `SUPABASE_JWKS`
+ * is re-parsed on every request, and matching by identity would keep trusting
+ * a key the caller removed in place.
  *
  * @internal
  */
@@ -63,7 +69,11 @@ function getJwksResolver(jwks: JSONWebKeySet | URL): JwksResolver {
     return remoteJwksResolver.resolver
   }
 
-  const localJwkSet = createLocalJWKSet(jwks)
+  const content = JSON.stringify(jwks)
+  if (!localJwkSetCache || localJwkSetCache.content !== content) {
+    localJwkSetCache = { content, jwkSet: createLocalJWKSet(jwks) }
+  }
+  const localJwkSet = localJwkSetCache.jwkSet
   function localJwtVerifyGetKey(...args: Parameters<typeof localJwkSet>) {
     return localJwkSet(...args)
   }

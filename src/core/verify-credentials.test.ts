@@ -627,6 +627,90 @@ describe('verifyCredentials', () => {
       expect(result.error).not.toBeNull()
       expect(result.error!.code).toBe(InvalidJwtError)
     })
+
+    it('imports an inline key once across verifications with equal key sets', async () => {
+      const { privateKey, publicKey } = await generateKeyPair('RS256')
+      const publicJwk = await exportJWK(publicKey)
+      publicJwk.alg = 'RS256'
+      publicJwk.use = 'sig'
+      publicJwk.kid = 'local-cache-key'
+
+      const token = await new SignJWT({ sub: 'user-123' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'local-cache-key' })
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(privateKey)
+
+      const importKeySpy = vi.spyOn(crypto.subtle, 'importKey')
+      try {
+        for (let i = 0; i < 3; i++) {
+          const result = await verifyCredentials(
+            { token, apikey: null },
+            {
+              auth: 'user',
+              env: makeEnv({ jwks: { keys: [{ ...publicJwk }] } }),
+            },
+          )
+          expect(result.error).toBeNull()
+          expect(result.data!.userClaims!.id).toBe('user-123')
+        }
+
+        expect(importKeySpy).toHaveBeenCalledTimes(1)
+      } finally {
+        importKeySpy.mockRestore()
+      }
+    })
+
+    it('stops trusting an inline key that is replaced in place', async () => {
+      const firstKeyPair = await generateKeyPair('RS256')
+      const firstPublicJwk = await exportJWK(firstKeyPair.publicKey)
+      firstPublicJwk.alg = 'RS256'
+      firstPublicJwk.use = 'sig'
+      firstPublicJwk.kid = 'local-mutated-key'
+
+      const secondKeyPair = await generateKeyPair('RS256')
+      const secondPublicJwk = await exportJWK(secondKeyPair.publicKey)
+      secondPublicJwk.alg = 'RS256'
+      secondPublicJwk.use = 'sig'
+      secondPublicJwk.kid = 'local-mutated-key'
+
+      const firstToken = await new SignJWT({ sub: 'user-first' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'local-mutated-key' })
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(firstKeyPair.privateKey)
+
+      const secondToken = await new SignJWT({ sub: 'user-second' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'local-mutated-key' })
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(secondKeyPair.privateKey)
+
+      const mutableJwks: JSONWebKeySet = { keys: [firstPublicJwk] }
+
+      const initialResult = await verifyCredentials(
+        { token: firstToken, apikey: null },
+        { auth: 'user', env: makeEnv({ jwks: mutableJwks }) },
+      )
+      expect(initialResult.error).toBeNull()
+      expect(initialResult.data!.userClaims!.id).toBe('user-first')
+
+      mutableJwks.keys[0] = secondPublicJwk
+
+      const oldTokenResult = await verifyCredentials(
+        { token: firstToken, apikey: null },
+        { auth: 'user', env: makeEnv({ jwks: mutableJwks }) },
+      )
+      expect(oldTokenResult.error).not.toBeNull()
+      expect(oldTokenResult.error!.code).toBe(InvalidJwtError)
+
+      const newTokenResult = await verifyCredentials(
+        { token: secondToken, apikey: null },
+        { auth: 'user', env: makeEnv({ jwks: mutableJwks }) },
+      )
+      expect(newTokenResult.error).toBeNull()
+      expect(newTokenResult.data!.userClaims!.id).toBe('user-second')
+    })
   })
 
   describe('user mode without a JWKS source', () => {
