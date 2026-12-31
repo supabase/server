@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { resolveEnv } from './resolve-env.js'
+import {
+  resolveAdminClientEnv,
+  resolveContextClientEnv,
+  resolveEnv,
+} from './resolve-env.js'
 import { MissingSupabaseURLError } from '../errors.js'
 import type { JSONWebKeySet } from 'jose'
 
@@ -355,5 +359,94 @@ describe('resolveEnv', () => {
     expect(result.data!.publishableKeys).toEqual({
       test: 'sb_publishable_override',
     })
+  })
+})
+
+describe('resolveContextClientEnv', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('returns MissingSupabaseURLError when SUPABASE_URL is missing', () => {
+    vi.stubEnv('SUPABASE_URL', '')
+    const result = resolveContextClientEnv()
+    expect(result.data).toBeNull()
+    expect(result.error!.code).toBe(MissingSupabaseURLError)
+  })
+
+  it('resolves url and publishableKeys without parsing secretKeys or JWKS', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_only')
+    vi.stubEnv('SUPABASE_SECRET_KEYS', '{"default":"sb_secret_unused"}')
+    vi.stubEnv('SUPABASE_JWKS', '{"keys":[{"kty":"EC","kid":"unused"}]}')
+    vi.stubEnv('SUPABASE_JWKS_URL', 'not-a-valid-url')
+
+    const parseSpy = vi.spyOn(JSON, 'parse')
+    const result = resolveContextClientEnv()
+
+    expect(result.error).toBeNull()
+    expect(result.data).toEqual({
+      url: 'https://test.supabase.co',
+      publishableKeys: { default: 'sb_publishable_only' },
+    })
+    expect(parseSpy).not.toHaveBeenCalled()
+  })
+
+  it('succeeds even when SUPABASE_JWKS is malformed JSON', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_only')
+    vi.stubEnv('SUPABASE_JWKS', '{broken-json')
+
+    const result = resolveContextClientEnv()
+    expect(result.error).toBeNull()
+    expect(result.data!.publishableKeys).toEqual({
+      default: 'sb_publishable_only',
+    })
+  })
+})
+
+describe('resolveAdminClientEnv', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('returns MissingSupabaseURLError when SUPABASE_URL is missing', () => {
+    vi.stubEnv('SUPABASE_URL', '')
+    const result = resolveAdminClientEnv()
+    expect(result.data).toBeNull()
+    expect(result.error!.code).toBe(MissingSupabaseURLError)
+  })
+
+  it('resolves url and secretKeys without parsing publishableKeys or JWKS', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_only')
+    vi.stubEnv(
+      'SUPABASE_PUBLISHABLE_KEYS',
+      '{"default":"sb_publishable_unused"}',
+    )
+    vi.stubEnv('SUPABASE_JWKS', '{"keys":[{"kty":"EC","kid":"unused"}]}')
+    vi.stubEnv('SUPABASE_JWKS_URL', 'not-a-valid-url')
+
+    const parseSpy = vi.spyOn(JSON, 'parse')
+    const result = resolveAdminClientEnv()
+
+    expect(result.error).toBeNull()
+    expect(result.data).toEqual({
+      url: 'https://test.supabase.co',
+      secretKeys: { default: 'sb_secret_only' },
+    })
+    expect(parseSpy).not.toHaveBeenCalled()
+  })
+
+  it('succeeds even when SUPABASE_JWKS is malformed JSON', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_only')
+    vi.stubEnv('SUPABASE_JWKS', '{broken-json')
+
+    const result = resolveAdminClientEnv()
+    expect(result.error).toBeNull()
+    expect(result.data!.secretKeys).toEqual({ default: 'sb_secret_only' })
   })
 })

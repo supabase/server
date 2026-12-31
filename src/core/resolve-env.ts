@@ -206,9 +206,13 @@ export function deriveJwksUrl(rawUrl: string | undefined): URL | null {
  *
  * @category Primitives
  */
-export function resolveEnv(
+/**
+ * Resolves the Supabase project URL from `overrides.url` or `SUPABASE_URL`.
+ * @internal
+ */
+function resolveUrl(
   overrides?: Partial<SupabaseEnv>,
-): { data: SupabaseEnv; error: null } | { data: null; error: EnvError } {
+): { data: string; error: null } | { data: null; error: EnvError } {
   const url = overrides?.url ?? getEnvVar('SUPABASE_URL')
 
   if (!url) {
@@ -218,6 +222,16 @@ export function resolveEnv(
     }
   }
 
+  return { data: url, error: null }
+}
+
+export function resolveEnv(
+  overrides?: Partial<SupabaseEnv>,
+): { data: SupabaseEnv; error: null } | { data: null; error: EnvError } {
+  const resolvedUrl = resolveUrl(overrides)
+  if (resolvedUrl.error) return resolvedUrl
+
+  const url = resolvedUrl.data
   const data: SupabaseEnv = {
     url,
     publishableKeys:
@@ -230,4 +244,54 @@ export function resolveEnv(
   }
 
   return { data, error: null }
+}
+
+/**
+ * Resolves only the environment variables needed by {@link createContextClient}
+ * (`SUPABASE_URL` and publishable keys), avoiding unnecessary secret key and
+ * JWKS resolution for clients that never verify tokens.
+ * @internal
+ */
+export function resolveContextClientEnv(
+  overrides?: Partial<SupabaseEnv>,
+):
+  | { data: Pick<SupabaseEnv, 'url' | 'publishableKeys'>; error: null }
+  | { data: null; error: EnvError } {
+  const resolvedUrl = resolveUrl(overrides)
+  if (resolvedUrl.error) return resolvedUrl
+
+  return {
+    data: {
+      url: resolvedUrl.data,
+      publishableKeys:
+        overrides?.publishableKeys ??
+        resolveKeys('SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_PUBLISHABLE_KEYS'),
+    },
+    error: null,
+  }
+}
+
+/**
+ * Resolves only the environment variables needed by {@link createAdminClient}
+ * (`SUPABASE_URL` and secret keys), avoiding unnecessary publishable key and
+ * JWKS resolution for clients that never verify tokens.
+ * @internal
+ */
+export function resolveAdminClientEnv(
+  overrides?: Partial<SupabaseEnv>,
+):
+  | { data: Pick<SupabaseEnv, 'url' | 'secretKeys'>; error: null }
+  | { data: null; error: EnvError } {
+  const resolvedUrl = resolveUrl(overrides)
+  if (resolvedUrl.error) return resolvedUrl
+
+  return {
+    data: {
+      url: resolvedUrl.data,
+      secretKeys:
+        overrides?.secretKeys ??
+        resolveKeys('SUPABASE_SECRET_KEY', 'SUPABASE_SECRET_KEYS'),
+    },
+    error: null,
+  }
 }

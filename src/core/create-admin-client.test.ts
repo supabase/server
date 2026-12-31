@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   EnvError,
@@ -134,5 +134,38 @@ describe('createAdminClient', () => {
       supabaseOptions: { db: { schema: 'api' } },
     })
     expect(client).toBeDefined()
+  })
+
+  describe('scoped env resolution', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      vi.restoreAllMocks()
+    })
+
+    it('does not parse SUPABASE_JWKS or SUPABASE_PUBLISHABLE_KEYS when building a client', () => {
+      vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+      vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_xyz')
+      vi.stubEnv(
+        'SUPABASE_PUBLISHABLE_KEYS',
+        '{"default":"sb_publishable_xyz"}',
+      )
+      vi.stubEnv('SUPABASE_JWKS', '{"keys":[{"kty":"EC","kid":"k1"}]}')
+
+      const parseSpy = vi.spyOn(JSON, 'parse')
+      const client = createAdminClient()
+
+      expect(client).toBeDefined()
+      expect(parseSpy).not.toHaveBeenCalled()
+    })
+
+    it('succeeds when SUPABASE_JWKS is malformed JSON or SUPABASE_JWKS_URL is invalid', () => {
+      vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+      vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_xyz')
+      vi.stubEnv('SUPABASE_JWKS', '{invalid-json')
+      vi.stubEnv('SUPABASE_JWKS_URL', 'http://insecure.example.com/jwks')
+
+      const client = createAdminClient()
+      expect(client).toBeDefined()
+    })
   })
 })
