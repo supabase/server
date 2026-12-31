@@ -59,24 +59,36 @@ function resolveKeys(
   return {}
 }
 
+let cachedJwksRaw: string | undefined
+let cachedJwksValue: JSONWebKeySet | null = null
+
 /**
  * Parses an inline JWKS JSON string. Accepts `{ keys: [...] }` or a bare
  * array `[...]` (wrapped as `{ keys: [...] }`). Returns `null` for missing
  * or malformed input.
  *
+ * Caches the parsed result by the raw input string so repeated calls avoid
+ * re-running `JSON.parse` and return a stable `JSONWebKeySet` reference.
+ *
  * @internal
  */
 function parseJwks(raw: string | undefined): JSONWebKeySet | null {
   if (!raw) return null
+  if (raw === cachedJwksRaw) return cachedJwksValue
+  let result: JSONWebKeySet | null = null
   try {
     const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed)) return { keys: parsed }
-    if (parsed?.keys && Array.isArray(parsed.keys))
-      return parsed as JSONWebKeySet
-    return null
+    if (Array.isArray(parsed)) {
+      result = { keys: parsed }
+    } else if (parsed?.keys && Array.isArray(parsed.keys)) {
+      result = parsed as JSONWebKeySet
+    }
   } catch {
-    return null
+    result = null
   }
+  cachedJwksRaw = raw
+  cachedJwksValue = result
+  return result
 }
 
 /**

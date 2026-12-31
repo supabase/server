@@ -4,6 +4,7 @@ import {
   resolveAdminClientEnv,
   resolveContextClientEnv,
   resolveEnv,
+  resolveJwks,
 } from './resolve-env.js'
 import { MissingSupabaseURLError } from '../errors.js'
 import type { JSONWebKeySet } from 'jose'
@@ -448,5 +449,67 @@ describe('resolveAdminClientEnv', () => {
     const result = resolveAdminClientEnv()
     expect(result.error).toBeNull()
     expect(result.data!.secretKeys).toEqual({ default: 'sb_secret_only' })
+  })
+})
+
+describe('inline SUPABASE_JWKS caching', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('caches parsed SUPABASE_JWKS by raw string and returns the same object reference', () => {
+    const rawJwks = JSON.stringify({
+      keys: [{ kty: 'EC', crv: 'P-256', kid: 'cache-hit-key' }],
+    })
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_JWKS', rawJwks)
+
+    const parseSpy = vi.spyOn(JSON, 'parse')
+    const first = resolveEnv()
+    const second = resolveEnv()
+    const direct = resolveJwks()
+
+    expect(first.error).toBeNull()
+    expect(second.error).toBeNull()
+    expect(first.data!.jwks).toBe(second.data!.jwks)
+    expect(direct).toBe(first.data!.jwks)
+    expect(parseSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('invalidates the cache when SUPABASE_JWKS changes', () => {
+    const jwksA = JSON.stringify({
+      keys: [{ kty: 'EC', crv: 'P-256', kid: 'key-a' }],
+    })
+    const jwksB = JSON.stringify({
+      keys: [{ kty: 'EC', crv: 'P-256', kid: 'key-b' }],
+    })
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_JWKS', jwksA)
+
+    const first = resolveEnv()
+    vi.stubEnv('SUPABASE_JWKS', jwksB)
+    const second = resolveEnv()
+
+    expect(first.data!.jwks).not.toBe(second.data!.jwks)
+    expect(second.data!.jwks).toEqual({
+      keys: [{ kty: 'EC', crv: 'P-256', kid: 'key-b' }],
+    })
+  })
+
+  it('returns null for malformed SUPABASE_JWKS and recovers when updated', () => {
+    vi.stubEnv('SUPABASE_URL', 'https://test.supabase.co')
+    vi.stubEnv('SUPABASE_JWKS', '{malformed-cache-test')
+
+    const parseSpy = vi.spyOn(JSON, 'parse')
+    expect(resolveEnv().data!.jwks).toBeNull()
+    expect(resolveEnv().data!.jwks).toBeNull()
+    expect(parseSpy).toHaveBeenCalledTimes(1)
+
+    const validJwks = JSON.stringify([{ kty: 'EC', kid: 'recovered-key' }])
+    vi.stubEnv('SUPABASE_JWKS', validJwks)
+    expect(resolveEnv().data!.jwks).toEqual({
+      keys: [{ kty: 'EC', kid: 'recovered-key' }],
+    })
   })
 })
