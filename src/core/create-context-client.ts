@@ -7,7 +7,7 @@ import {
 } from '../errors.js'
 import type { CreateContextClientOptions, UntypedDatabase } from '../types.js'
 import { buildClientInfo } from './client-info.js'
-import { resolveEnv } from './resolve-env.js'
+import { resolveContextClientEnv } from './resolve-env.js'
 
 /**
  * Creates a Supabase client scoped to the caller's context.
@@ -41,7 +41,7 @@ import { resolveEnv } from './resolve-env.js'
 export function createContextClient<Database = UntypedDatabase>(
   options?: CreateContextClientOptions,
 ): SupabaseClient<Database> {
-  const { data: resolved, error } = resolveEnv(options?.env)
+  const { data: resolved, error } = resolveContextClientEnv(options?.env)
   if (error) throw error
 
   const token = options?.auth?.token
